@@ -2,6 +2,9 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "pz_canvas.h"
+#include "pz_io.h"
+#include "pz_ui.h"
 #include "sk_gfx.h"
 #include "sk_platform.h"
 #include "sk_quick.h"
@@ -12,15 +15,6 @@
 
 extern const unsigned char sk_embedded_font[];
 extern const size_t sk_embedded_font_size;
-
-typedef struct {
-    int w;
-    int h;
-    int hdr_h;
-    SK_Rect gear_btn;
-    SK_Rect exit_btn;
-    SK_Rect pad_rect;
-} PZ_Layout;
 
 static bool parse_dims(const char *s, int *w, int *h) {
     int pw = 0, ph = 0;
@@ -37,99 +31,49 @@ static bool pt_in_rect(int x, int y, SK_Rect r) {
     return x >= r.x && y >= r.y && x < r.x + r.w && y < r.y + r.h;
 }
 
-static void compute_layout(int w, int h, PZ_Layout *ly) {
-    int pad = w / 28;
-    if (pad < 16) pad = 16;
-    int hdr_h = h / 14;
-    if (hdr_h < 68) hdr_h = 68;
-    if (hdr_h > 140) hdr_h = 140;
-
-    int btn_h = (hdr_h * 64) / 100;
-    int btn_y = (hdr_h - btn_h) / 2;
-    int exit_w = (w * 17) / 100;
-    if (exit_w < 110) exit_w = 110;
-    if (exit_w > 280) exit_w = 280;
-    int gear_w = btn_h;
-    int gap = pad / 2;
-
-    ly->w = w;
-    ly->h = h;
-    ly->hdr_h = hdr_h;
-    ly->exit_btn = (SK_Rect){ w - pad - exit_w, btn_y, exit_w, btn_h };
-    ly->gear_btn = (SK_Rect){ ly->exit_btn.x - gap - gear_w, btn_y, gear_w, btn_h };
-    ly->pad_rect = (SK_Rect){ pad, hdr_h + pad, w - pad * 2, h - hdr_h - pad * 2 };
+static SK_RefreshMode ui_refresh_mode(const PZ_Settings *st) {
+    if (st->refresh_mode == 1) return SK_REFRESH_DU;
+    if (st->refresh_mode == 2) return SK_REFRESH_GL16;
+    return SK_REFRESH_GL16;
 }
 
-static void render_home(SK_Canvas *c, const PZ_Layout *ly) {
-    int w = ly->w;
-    int h = ly->h;
-    int pad = w / 28;
-    if (pad < 16) pad = 16;
-
-    int title_px = (ly->hdr_h * 40) / 100;
-    int btn_px = (ly->exit_btn.h * 34) / 100;
-    int big_px = (w * 72) / 1000;
-    int body_px = (w * 28) / 1000;
-    if (body_px < 18) body_px = 18;
-    int small_px = (w * 22) / 1000;
-    if (small_px < 15) small_px = 15;
-
-    sk_clear(c, 0xFA);
-
-    /* Header bar */
-    sk_fill_rect(c, 0, 0, w, ly->hdr_h, 0xF0);
-    sk_fill_rect(c, 0, ly->hdr_h - 2, w, 2, 0x1A);
-    sk_text_draw_aligned(c, pad, 0, ly->gear_btn.x - pad * 2, ly->hdr_h,
-                         "Pizarra", title_px, true, 0x11, SK_ALIGN_LEFT);
-
-    /* Quick Settings Gear Button */
-    sk_fill_round_rect(c, ly->gear_btn.x, ly->gear_btn.y, ly->gear_btn.w, ly->gear_btn.h, 12, 0xFF);
-    sk_round_rect_outline(c, ly->gear_btn.x, ly->gear_btn.y, ly->gear_btn.w, ly->gear_btn.h, 12, 2, 0x1A);
-    int icon_sz = (ly->gear_btn.h * 56) / 100;
-    sk_draw_icon(c, SK_ICON_GEAR,
-                 ly->gear_btn.x + (ly->gear_btn.w - icon_sz) / 2,
-                 ly->gear_btn.y + (ly->gear_btn.h - icon_sz) / 2,
-                 icon_sz, 0x11);
-
-    /* Exit Button */
-    sk_fill_round_rect(c, ly->exit_btn.x, ly->exit_btn.y, ly->exit_btn.w, ly->exit_btn.h, 12, 0x1A);
-    sk_text_draw_aligned(c, ly->exit_btn.x, ly->exit_btn.y, ly->exit_btn.w, ly->exit_btn.h,
-                         "SALIR", btn_px, true, 0xFF, SK_ALIGN_CENTER);
-
-    /* Dot-grid sketchpad preview surface */
-    SK_Rect pr = ly->pad_rect;
-    int dot_step = w / 24;
-    if (dot_step < 24) dot_step = 24;
-    sk_fill_round_rect(c, pr.x, pr.y, pr.w, pr.h, 18, 0xFF);
-    sk_fill_dots(c, pr.x + dot_step / 2, pr.y + dot_step / 2,
-                 pr.w - dot_step, pr.h - dot_step, dot_step, 3, 0xCC);
-    sk_round_rect_outline(c, pr.x, pr.y, pr.w, pr.h, 18, 3, 0x1A);
-
-    /* Center status card */
-    int card_w = (pr.w * 78) / 100;
-    int card_h = (pr.h * 34) / 100;
-    if (card_h < 200) card_h = 200;
-    int card_x = pr.x + (pr.w - card_w) / 2;
-    int card_y = pr.y + (pr.h - card_h) / 2;
-    sk_fill_round_rect(c, card_x, card_y, card_w, card_h, 18, 0xF8);
-    sk_round_rect_outline(c, card_x, card_y, card_w, card_h, 18, 2, 0x1A);
-
-    char ver_line[64];
-    snprintf(ver_line, sizeof(ver_line), "Repositorio inicial · v%s", APP_VERSION);
-
-    sk_text_draw_aligned(c, card_x, card_y + card_h / 6, card_w, big_px + 12,
-                         "Kindle Pizarra", big_px, true, 0x11, SK_ALIGN_CENTER);
-    sk_text_draw_aligned(c, card_x, card_y + (card_h * 46) / 100, card_w, body_px + 10,
-                         ver_line, body_px, true, 0x33, SK_ALIGN_CENTER);
-    sk_text_draw_aligned(c, card_x + 16, card_y + (card_h * 64) / 100, card_w - 32, small_px + 10,
-                         "Base e-ink lista para el motor de dibujo", small_px, false, 0x55, SK_ALIGN_CENTER);
-    sk_text_draw_aligned(c, card_x + 16, card_y + (card_h * 76) / 100, card_w - 32, small_px + 10,
-                         "Toca el engranaje o desliza arriba para ajustes", small_px, false, 0x66, SK_ALIGN_CENTER);
-
-    (void)h;
+static SK_RefreshMode drag_refresh_mode(const PZ_Settings *st) {
+    if (st->refresh_mode == 2) return SK_REFRESH_GL16;
+    return SK_REFRESH_DU;
 }
 
-static void present_canvas(SK_Canvas *c, bool force_clear) {
+static void sync_canvas_prev_rect(SK_Canvas *c, SK_Rect r) {
+    r = pz_rect_clip(r, c->w, c->h);
+    if (r.w <= 0 || r.h <= 0) return;
+    for (int y = r.y; y < r.y + r.h; y++) {
+        memcpy(c->prev + (size_t)y * (size_t)c->w + r.x,
+               c->curr + (size_t)y * (size_t)c->w + r.x,
+               (size_t)r.w);
+    }
+}
+
+/* Fast direct partial blit for live strokes (avoids scanning full backbuffer prev[]) */
+static void present_pad_dirty(SK_Canvas *c, const PZ_UI *ui, const PZ_Canvas *pc,
+                              const PZ_ShapePreview *pv, SK_Rect local_dirty,
+                              SK_RefreshMode mode) {
+    local_dirty = pz_rect_clip(local_dirty, pc->w, pc->h);
+    if (local_dirty.w <= 0 || local_dirty.h <= 0) return;
+
+    SK_Rect cr = ui->layout.canvas_rect;
+    pz_canvas_composite_rect(pc, pv, c->curr, c->w, c->h, c->w, cr.x, cr.y, local_dirty);
+
+    SK_Rect screen_rect = pz_rect_clip(
+        (SK_Rect){ cr.x + local_dirty.x, cr.y + local_dirty.y, local_dirty.w, local_dirty.h },
+        c->w, c->h);
+    if (screen_rect.w <= 0 || screen_rect.h <= 0) return;
+
+    sync_canvas_prev_rect(c, screen_rect);
+    sk_fb_blit_gray(c->curr, c->w, c->h, c->w,
+                    screen_rect.x, screen_rect.y, screen_rect.w, screen_rect.h);
+    sk_fb_refresh(&screen_rect, 1, mode, false);
+}
+
+static void present_full(SK_Canvas *c, const PZ_Settings *st, bool force_clear) {
     if (force_clear) {
         sk_canvas_invalidate(c);
         SK_Rect full[1];
@@ -141,25 +85,181 @@ static void present_canvas(SK_Canvas *c, bool force_clear) {
     int n = sk_canvas_diff(c, rects, SK_MAX_DIRTY_RECTS);
     if (n <= 0) return;
     for (int i = 0; i < n; i++) {
-        sk_fb_blit_gray(c->curr, c->w, c->h, c->w, rects[i].x, rects[i].y, rects[i].w, rects[i].h);
+        sk_fb_blit_gray(c->curr, c->w, c->h, c->w,
+                        rects[i].x, rects[i].y, rects[i].w, rects[i].h);
     }
-    sk_fb_refresh(rects, n, SK_REFRESH_GL16, false);
+    sk_fb_refresh(rects, n, ui_refresh_mode(st), false);
 }
 
-static void run_headless_scene(SK_Canvas *c, const PZ_Layout *ly, const char *scene) {
-    if (!scene || !*scene) scene = "home";
-
-    if (strcmp(scene, "dark_mode") == 0) {
-        sk_fb_set_contrast(1);
+static void save_doc_if_needed(const PZ_UI *ui, const PZ_Canvas *pc,
+                               PZ_Settings *st, const char *settings_path,
+                               bool *doc_dirty, bool force_save_doc) {
+    if ((*doc_dirty || force_save_doc) && ui->current_doc[0] &&
+        (force_save_doc || !pz_canvas_is_empty(pc))) {
+        char path[512];
+        snprintf(path, sizeof(path), "%s/%s", ui->docs_dir, ui->current_doc);
+        if (pz_io_save_pzr(pc, path)) {
+            *doc_dirty = false;
+            snprintf(st->last_doc, sizeof(st->last_doc), "%s", ui->current_doc);
+        }
     }
-    render_home(c, ly);
-    sk_quick_draw_handle(c, c->w, c->h);
-    if (strcmp(scene, "quick_settings") == 0) {
+    if (settings_path && settings_path[0]) {
+        pz_settings_save(st, settings_path);
+    }
+}
+
+static void create_new_doc(PZ_UI *ui, PZ_Canvas *pc, PZ_Settings *st) {
+    /* Pick next free filename so we never overwrite an existing sketch */
+    char candidate[PZ_DOC_NAME_MAX];
+    char full[512];
+    for (int tries = 0; tries < 999; tries++) {
+        pz_io_make_doc_name(st->next_doc_seq++, candidate, sizeof(candidate));
+        snprintf(full, sizeof(full), "%s/%s", ui->docs_dir, candidate);
+        FILE *probe = fopen(full, "rb");
+        if (!probe) break;
+        fclose(probe);
+    }
+    snprintf(ui->current_doc, sizeof(ui->current_doc), "%s", candidate);
+    snprintf(st->last_doc, sizeof(st->last_doc), "%s", candidate);
+    pz_canvas_reset_blank(pc);
+    pc->bg = (PZ_BgTemplate)st->default_bg;
+    pz_ui_set_status(ui, "Nuevo lienzo listo");
+}
+
+static void draw_demo_sketch(PZ_Canvas *pc) {
+    int w = pc->w;
+    int h = pc->h;
+    int r = pz_brush_radius(pc, 2);
+
+    /* Flowchart-style idea sketch */
+    pz_canvas_begin_op(pc);
+    pz_canvas_draw_circle(pc, (w * 26) / 100, (h * 22) / 100,
+                          (w * 40) / 100, (h * 22) / 100, r, pz_tone_value(0));
+    pz_canvas_fill(pc, (w * 26) / 100, (h * 22) / 100, pz_tone_value(3), NULL);
+    pz_canvas_commit_op(pc, NULL);
+
+    pz_canvas_begin_op(pc);
+    pz_canvas_draw_line(pc, (w * 40) / 100, (h * 22) / 100,
+                        (w * 56) / 100, (h * 22) / 100, r, pz_tone_value(1));
+    pz_canvas_draw_line(pc, (w * 56) / 100, (h * 22) / 100,
+                        (w * 52) / 100, (h * 19) / 100, r, pz_tone_value(1));
+    pz_canvas_draw_line(pc, (w * 56) / 100, (h * 22) / 100,
+                        (w * 52) / 100, (h * 25) / 100, r, pz_tone_value(1));
+    pz_canvas_draw_rect(pc, (w * 57) / 100, (h * 14) / 100,
+                        (w * 86) / 100, (h * 30) / 100, r, pz_tone_value(0));
+    pz_canvas_fill(pc, (w * 72) / 100, (h * 22) / 100, pz_tone_value(3), NULL);
+    pz_canvas_commit_op(pc, NULL);
+
+    /* Freehand wave curve */
+    pz_canvas_begin_op(pc);
+    int steps = 48;
+    int px = (w * 14) / 100;
+    int py = (h * 56) / 100;
+    for (int i = 1; i <= steps; i++) {
+        double t = (double)i / (double)steps;
+        int nx = (int)((double)w * (0.14 + t * 0.72));
+        int ny = (int)((double)h * (0.56 - 0.11 * ((i % 16) < 8 ? (double)(i % 8) / 8.0 : (double)(16 - (i % 16)) / 8.0)));
+        pz_canvas_stroke_to(pc, px, py, nx, ny, pz_brush_radius(pc, 2), pz_tone_value(0));
+        px = nx;
+        py = ny;
+    }
+    pz_canvas_commit_op(pc, NULL);
+
+    /* Soft marker box + highlight dots */
+    pz_canvas_begin_op(pc);
+    pz_canvas_draw_rect(pc, (w * 16) / 100, (h * 70) / 100,
+                        (w * 84) / 100, (h * 86) / 100, pz_brush_radius(pc, 1), pz_tone_value(1));
+    pz_canvas_stroke_to(pc, (w * 24) / 100, (h * 76) / 100,
+                        (w * 64) / 100, (h * 76) / 100, pz_brush_radius(pc, 3), pz_tone_value(2));
+    pz_canvas_stroke_to(pc, (w * 24) / 100, (h * 82) / 100,
+                        (w * 50) / 100, (h * 82) / 100, pz_brush_radius(pc, 2), pz_tone_value(1));
+    pz_canvas_commit_op(pc, NULL);
+}
+
+static void run_headless_scene(SK_Canvas *c, PZ_UI *ui, PZ_Canvas *pc,
+                               PZ_Settings *st, const char *scene) {
+    if (!scene || !*scene) scene = "sketch";
+
+    PZ_ShapePreview pv;
+    memset(&pv, 0, sizeof(pv));
+
+    if (strcmp(scene, "blank_dots") == 0) {
+        pc->bg = PZ_BG_DOTS;
+        pz_ui_set_status(ui, "Listo · traza con el dedo");
+    } else if (strcmp(scene, "sketch_grid") == 0) {
+        pc->bg = PZ_BG_GRID;
+        pc->tool = PZ_TOOL_RECT;
+        draw_demo_sketch(pc);
+        pz_ui_set_status(ui, "Plantilla: Cuadr.");
+    } else if (strcmp(scene, "sketch_lines") == 0) {
+        pc->bg = PZ_BG_LINES;
+        pc->tool = PZ_TOOL_PEN;
+        draw_demo_sketch(pc);
+        pz_ui_set_status(ui, "Plantilla: Rengl.");
+    } else if (strcmp(scene, "shape_preview") == 0) {
+        pc->bg = PZ_BG_DOTS;
+        pc->tool = PZ_TOOL_CIRCLE;
+        draw_demo_sketch(pc);
+        pv.active = true;
+        pv.tool = PZ_TOOL_CIRCLE;
+        pv.x0 = (pc->w * 50) / 100;
+        pv.y0 = (pc->h * 44) / 100;
+        pv.x1 = (pc->w * 72) / 100;
+        pv.y1 = (pc->h * 44) / 100;
+        pv.radius = pz_brush_radius(pc, 2);
+        pv.tone = pz_tone_value(0);
+        pz_ui_set_status(ui, "Vista previa de círculo");
+    } else if (strcmp(scene, "confirm_clear") == 0) {
+        draw_demo_sketch(pc);
+        ui->modal = PZ_MODAL_CLEAR;
+    } else if (strcmp(scene, "du_mode") == 0) {
+        st->refresh_mode = 1;
+        draw_demo_sketch(pc);
+        pz_ui_set_status(ui, "Refresco: DU (rápido B/N)");
+    } else if (strcmp(scene, "dark_mode") == 0) {
+        sk_fb_set_contrast(1);
+        st->contrast_mode = 1;
+        draw_demo_sketch(pc);
+        pz_ui_set_status(ui, "Modo oscuro (pizarra)");
+    } else if (strcmp(scene, "gallery") == 0) {
+        /* Populate 4 demo sketches inside headless temp dir */
+        snprintf(ui->docs_dir, sizeof(ui->docs_dir), "build/headless_gal");
+#ifdef _WIN32
+        system("if not exist build\\headless_gal mkdir build\\headless_gal");
+#else
+        system("mkdir -p build/headless_gal");
+#endif
+        const PZ_BgTemplate bgs[4] = { PZ_BG_DOTS, PZ_BG_GRID, PZ_BG_LINES, PZ_BG_BLANK };
+        for (int i = 0; i < 4; i++) {
+            pz_canvas_reset_blank(pc);
+            pc->bg = bgs[i];
+            draw_demo_sketch(pc);
+            char nm[PZ_DOC_NAME_MAX], full[512];
+            pz_io_make_doc_name((uint32_t)(i + 1), nm, sizeof(nm));
+            snprintf(full, sizeof(full), "%s/%s", ui->docs_dir, nm);
+            pz_io_save_pzr(pc, full);
+        }
+        snprintf(ui->current_doc, sizeof(ui->current_doc), "boceto_004.pzr");
+        ui->screen = PZ_SCREEN_GALLERY;
+        pz_ui_refresh_gallery(ui);
+    } else if (strcmp(scene, "quick_settings") == 0) {
         SK_QuickUI q;
         sk_quick_init(&q, 1);
         sk_quick_open(&q);
+        draw_demo_sketch(pc);
+        pz_ui_render(c, ui, pc, st, &pv);
+        sk_quick_draw_handle(c, c->w, c->h);
         sk_quick_render(c, &q, c->w, c->h);
+        sk_platform_dump_frame("preview", c->curr, c->w, c->h, c->w);
+        return;
+    } else {
+        pc->bg = PZ_BG_DOTS;
+        draw_demo_sketch(pc);
+        pz_ui_set_status(ui, "Guardado · boceto_001.png exportado");
     }
+
+    pz_ui_render(c, ui, pc, st, &pv);
+    sk_quick_draw_handle(c, c->w, c->h);
     sk_platform_dump_frame("preview", c->curr, c->w, c->h, c->w);
 }
 
@@ -211,11 +311,58 @@ int main(int argc, char **argv) {
         return 1;
     }
 
-    PZ_Layout layout;
-    compute_layout(canvas.w, canvas.h, &layout);
+    char docs_dir[256];
+    pz_io_get_dir(docs_dir, (int)sizeof(docs_dir));
+
+    PZ_UI ui;
+    if (!pz_ui_init(&ui, dinfo.screen_w, dinfo.screen_h, docs_dir)) {
+        fprintf(stderr, "[PZ] UI init failed\n");
+        sk_canvas_free(&canvas);
+        sk_font_shutdown();
+        sk_platform_shutdown();
+        return 1;
+    }
+
+    PZ_Canvas pad;
+    if (!pz_canvas_init(&pad, ui.layout.canvas_rect.w, ui.layout.canvas_rect.h)) {
+        fprintf(stderr, "[PZ] Pad init failed\n");
+        pz_ui_free(&ui);
+        sk_canvas_free(&canvas);
+        sk_font_shutdown();
+        sk_platform_shutdown();
+        return 1;
+    }
+
+    PZ_Settings st;
+    pz_settings_defaults(&st);
+    char settings_path[512];
+    settings_path[0] = '\0';
+
+    if (!headless_mode) {
+        sk_storage_file(".kindle_pizarra_save", settings_path, (int)sizeof(settings_path));
+        pz_settings_load(&st, settings_path);
+        if (st.flip_180 && !dinfo.flip_180) {
+            sk_platform_toggle_flip_180(&dinfo);
+        }
+        pad.bg = (PZ_BgTemplate)st.default_bg;
+        pad.brush_idx = st.brush_idx;
+        pad.tone_idx = st.tone_idx;
+        snprintf(ui.current_doc, sizeof(ui.current_doc), "%s", st.last_doc);
+
+        char last_full[512];
+        snprintf(last_full, sizeof(last_full), "%s/%s", ui.docs_dir, ui.current_doc);
+        if (pz_io_load_pzr(&pad, last_full)) {
+            pz_ui_set_status(&ui, "Boceto restaurado");
+        } else {
+            pz_ui_set_status(&ui, "Listo · desliza para dibujar");
+        }
+    }
+    sk_fb_set_contrast(st.contrast_mode);
 
     if (headless_mode) {
-        run_headless_scene(&canvas, &layout, pcfg.script_name);
+        run_headless_scene(&canvas, &ui, &pad, &st, pcfg.script_name);
+        pz_canvas_free(&pad);
+        pz_ui_free(&ui);
         sk_canvas_free(&canvas);
         sk_font_shutdown();
         sk_platform_shutdown();
@@ -223,13 +370,24 @@ int main(int argc, char **argv) {
     }
 
     SK_QuickUI quick;
-    sk_quick_init(&quick, 0);
+    sk_quick_init(&quick, st.contrast_mode);
 
-    render_home(&canvas, &layout);
+    PZ_ShapePreview preview;
+    memset(&preview, 0, sizeof(preview));
+
+    pz_ui_render(&canvas, &ui, &pad, &st, &preview);
     sk_quick_draw_handle(&canvas, canvas.w, canvas.h);
-    present_canvas(&canvas, true);
+    present_full(&canvas, &st, true);
 
     bool running = true;
+    bool doc_dirty = false;
+    int strokes_since_autosave = 0;
+
+    /* Active touch drawing state */
+    bool drawing = false;
+    int  draw_slot = -1;
+    int  last_px = 0, last_py = 0;
+
     while (running) {
         sk_input_wait(-1);
 
@@ -241,15 +399,17 @@ int main(int argc, char **argv) {
             break;
         }
 
-        bool need_redraw = false;
-        bool force_clear = false;
-
+        /* Quick Settings Pull-Down Panel */
         if (quick.open) {
             SK_QuickAction qa = sk_quick_handle_input(&quick, &in, canvas.w, canvas.h);
+            bool need_redraw = false;
+            bool force_clear = false;
             if (qa == SK_QA_CLOSE || qa == SK_QA_HW_CHANGED) {
                 need_redraw = true;
             } else if (qa == SK_QA_CONTRAST) {
-                sk_fb_set_contrast(quick.contrast_mode);
+                st.contrast_mode = quick.contrast_mode;
+                sk_fb_set_contrast(st.contrast_mode);
+                pz_settings_save(&st, settings_path);
                 need_redraw = true;
                 force_clear = true;
             } else if (qa == SK_QA_FORCE_CLEAR) {
@@ -257,40 +417,362 @@ int main(int argc, char **argv) {
                 need_redraw = true;
                 force_clear = true;
             }
-        } else if (sk_quick_detect_swipe(&in, canvas.w, canvas.h)) {
-            sk_quick_open(&quick);
-            need_redraw = true;
-        } else {
+            if (need_redraw) {
+                pz_ui_render(&canvas, &ui, &pad, &st, &preview);
+                sk_quick_draw_handle(&canvas, canvas.w, canvas.h);
+                if (quick.open) sk_quick_render(&canvas, &quick, canvas.w, canvas.h);
+                present_full(&canvas, &st, force_clear);
+            }
+            continue;
+        }
+
+        /* Only allow top-edge swipe when starting strictly inside top bar (never while sketching!) */
+        if (!drawing) {
+            SK_InputState top_in = in;
             for (int i = 0; i < SK_MAX_TOUCHES; i++) {
-                if (!in.touches[i].just_released) continue;
-                int x = in.touches[i].x;
-                int y = in.touches[i].y;
-                int dx = in.touches[i].down_x;
-                int dy = in.touches[i].down_y;
-                if (pt_in_rect(x, y, layout.gear_btn) && pt_in_rect(dx, dy, layout.gear_btn)) {
-                    sk_quick_open(&quick);
-                    need_redraw = true;
-                    break;
+                if (top_in.touches[i].down_y >= ui.layout.hdr_h) {
+                    top_in.touches[i].just_released = false;
                 }
-                if (pt_in_rect(x, y, layout.exit_btn) && pt_in_rect(dx, dy, layout.exit_btn)) {
-                    running = false;
-                    break;
-                }
+            }
+            if (sk_quick_detect_swipe(&top_in, canvas.w, canvas.h)) {
+                save_doc_if_needed(&ui, &pad, &st, settings_path, &doc_dirty, false);
+                sk_quick_open(&quick);
+                pz_ui_render(&canvas, &ui, &pad, &st, &preview);
+                sk_quick_draw_handle(&canvas, canvas.w, canvas.h);
+                sk_quick_render(&canvas, &quick, canvas.w, canvas.h);
+                present_full(&canvas, &st, false);
+                continue;
             }
         }
 
-        if (!running) break;
+        /* Real-time canvas drawing path (draw screen without modal) */
+        if (ui.screen == PZ_SCREEN_DRAW && ui.modal == PZ_MODAL_NONE) {
+            SK_Rect cr = ui.layout.canvas_rect;
 
-        if (need_redraw) {
-            render_home(&canvas, &layout);
-            sk_quick_draw_handle(&canvas, canvas.w, canvas.h);
-            if (quick.open) {
-                sk_quick_render(&canvas, &quick, canvas.w, canvas.h);
+            /* Count active fingers to avoid accidental jump strokes on multi-touch */
+            int active_fingers = 0;
+            for (int i = 0; i < SK_MAX_TOUCHES; i++) {
+                if (in.touches[i].active) active_fingers++;
             }
-            present_canvas(&canvas, force_clear);
+            if (drawing && active_fingers >= 2) {
+                if (preview.active) {
+                    SK_Rect pvb = pz_shape_preview_bounds(&pad, &preview);
+                    preview.active = false;
+                    present_pad_dirty(&canvas, &ui, &pad, &preview, pvb, SK_REFRESH_GL16);
+                } else if (pad.op_active) {
+                    pz_canvas_cancel_op(&pad);
+                    present_pad_dirty(&canvas, &ui, &pad, &preview,
+                                      (SK_Rect){ 0, 0, pad.w, pad.h }, SK_REFRESH_GL16);
+                }
+                drawing = false;
+                draw_slot = -1;
+                continue;
+            }
+
+            bool handled_canvas = false;
+
+            if (!drawing) {
+                for (int i = 0; i < SK_MAX_TOUCHES; i++) {
+                    const SK_TouchPoint *t = &in.touches[i];
+                    if (pad.tool == PZ_TOOL_FILL) {
+                        if (t->just_released && pt_in_rect(t->x, t->y, cr) &&
+                            pt_in_rect(t->down_x, t->down_y, cr)) {
+                            int lx = t->x - cr.x;
+                            int ly = t->y - cr.y;
+                            pz_canvas_begin_op(&pad);
+                            SK_Rect fr = { 0, 0, 0, 0 };
+                            if (pz_canvas_fill(&pad, lx, ly, pz_tone_value(pad.tone_idx), &fr)) {
+                                SK_Rect dr;
+                                pz_canvas_commit_op(&pad, &dr);
+                                doc_dirty = true;
+                                strokes_since_autosave++;
+                                present_pad_dirty(&canvas, &ui, &pad, &preview, dr,
+                                                  (st.refresh_mode == 1) ? SK_REFRESH_DU : SK_REFRESH_GL16);
+                                pz_ui_render_topbar(&canvas, &ui, &pad);
+                                pz_ui_render_status(&canvas, &ui, &pad, &st);
+                                present_full(&canvas, &st, false);
+                            } else {
+                                pz_canvas_cancel_op(&pad);
+                            }
+                            handled_canvas = true;
+                            break;
+                        }
+                        continue;
+                    }
+
+                    if (t->just_pressed && active_fingers == 1 && pt_in_rect(t->x, t->y, cr)) {
+                        drawing = true;
+                        draw_slot = i;
+                        int lx = t->x - cr.x;
+                        int ly = t->y - cr.y;
+                        last_px = lx;
+                        last_py = ly;
+
+                        if (pad.tool == PZ_TOOL_PEN || pad.tool == PZ_TOOL_ERASER) {
+                            pz_canvas_begin_op(&pad);
+                            uint8_t col = (pad.tool == PZ_TOOL_ERASER)
+                                          ? PZ_INK_EMPTY : pz_tone_value(pad.tone_idx);
+                            int r = (pad.tool == PZ_TOOL_ERASER)
+                                    ? pz_eraser_radius(&pad, pad.brush_idx)
+                                    : pz_brush_radius(&pad, pad.brush_idx);
+                            SK_Rect dr = pz_canvas_stamp_disk(&pad, lx, ly, r, col);
+                            present_pad_dirty(&canvas, &ui, &pad, &preview, dr, drag_refresh_mode(&st));
+                        } else {
+                            preview.active = true;
+                            preview.tool = pad.tool;
+                            preview.x0 = lx;
+                            preview.y0 = ly;
+                            preview.x1 = lx;
+                            preview.y1 = ly;
+                            preview.radius = pz_brush_radius(&pad, pad.brush_idx);
+                            preview.tone = pz_tone_value(pad.tone_idx);
+                            SK_Rect pvb = pz_shape_preview_bounds(&pad, &preview);
+                            present_pad_dirty(&canvas, &ui, &pad, &preview, pvb, drag_refresh_mode(&st));
+                        }
+                        handled_canvas = true;
+                        break;
+                    }
+                }
+            } else if (draw_slot >= 0 && draw_slot < SK_MAX_TOUCHES) {
+                const SK_TouchPoint *t = &in.touches[draw_slot];
+                int lx = t->x - cr.x;
+                int ly = t->y - cr.y;
+                if (lx < 0) lx = 0; else if (lx >= pad.w) lx = pad.w - 1;
+                if (ly < 0) ly = 0; else if (ly >= pad.h) ly = pad.h - 1;
+
+                if (t->active) {
+                    if (lx != last_px || ly != last_py) {
+                        if (pad.tool == PZ_TOOL_PEN || pad.tool == PZ_TOOL_ERASER) {
+                            uint8_t col = (pad.tool == PZ_TOOL_ERASER)
+                                          ? PZ_INK_EMPTY : pz_tone_value(pad.tone_idx);
+                            int r = (pad.tool == PZ_TOOL_ERASER)
+                                    ? pz_eraser_radius(&pad, pad.brush_idx)
+                                    : pz_brush_radius(&pad, pad.brush_idx);
+                            SK_Rect dr = pz_canvas_stroke_to(&pad, last_px, last_py, lx, ly, r, col);
+                            present_pad_dirty(&canvas, &ui, &pad, &preview, dr, drag_refresh_mode(&st));
+                        } else if (preview.active) {
+                            SK_Rect old_b = pz_shape_preview_bounds(&pad, &preview);
+                            preview.x1 = lx;
+                            preview.y1 = ly;
+                            SK_Rect new_b = pz_shape_preview_bounds(&pad, &preview);
+                            present_pad_dirty(&canvas, &ui, &pad, &preview,
+                                              pz_rect_union(old_b, new_b), drag_refresh_mode(&st));
+                        }
+                        last_px = lx;
+                        last_py = ly;
+                    }
+                    handled_canvas = true;
+                } else if (t->just_released) {
+                    SK_Rect refresh_rect = { 0, 0, 0, 0 };
+                    bool changed = false;
+
+                    if (pad.tool == PZ_TOOL_PEN || pad.tool == PZ_TOOL_ERASER) {
+                        if (lx != last_px || ly != last_py) {
+                            uint8_t col = (pad.tool == PZ_TOOL_ERASER)
+                                          ? PZ_INK_EMPTY : pz_tone_value(pad.tone_idx);
+                            int r = (pad.tool == PZ_TOOL_ERASER)
+                                    ? pz_eraser_radius(&pad, pad.brush_idx)
+                                    : pz_brush_radius(&pad, pad.brush_idx);
+                            pz_canvas_stroke_to(&pad, last_px, last_py, lx, ly, r, col);
+                        }
+                        changed = pz_canvas_commit_op(&pad, &refresh_rect);
+                        /* Hybrid mode polishes gray strokes with GL16 on release */
+                        if (changed && st.refresh_mode == 0 && pad.tool == PZ_TOOL_PEN && pad.tone_idx > 0) {
+                            present_pad_dirty(&canvas, &ui, &pad, &preview, refresh_rect, SK_REFRESH_GL16);
+                        }
+                    } else if (preview.active) {
+                        SK_Rect old_b = pz_shape_preview_bounds(&pad, &preview);
+                        preview.active = false;
+                        pz_canvas_begin_op(&pad);
+                        int r = pz_brush_radius(&pad, pad.brush_idx);
+                        uint8_t col = pz_tone_value(pad.tone_idx);
+                        if (pad.tool == PZ_TOOL_LINE) {
+                            pz_canvas_draw_line(&pad, preview.x0, preview.y0, lx, ly, r, col);
+                        } else if (pad.tool == PZ_TOOL_RECT) {
+                            pz_canvas_draw_rect(&pad, preview.x0, preview.y0, lx, ly, r, col);
+                        } else if (pad.tool == PZ_TOOL_CIRCLE) {
+                            pz_canvas_draw_circle(&pad, preview.x0, preview.y0, lx, ly, r, col);
+                        }
+                        changed = pz_canvas_commit_op(&pad, &refresh_rect);
+                        SK_Rect comb = pz_rect_union(old_b, refresh_rect);
+                        present_pad_dirty(&canvas, &ui, &pad, &preview, comb,
+                                          (st.refresh_mode == 1) ? SK_REFRESH_DU : SK_REFRESH_GL16);
+                    }
+
+                    drawing = false;
+                    draw_slot = -1;
+                    if (changed) {
+                        doc_dirty = true;
+                        strokes_since_autosave++;
+                        if (strokes_since_autosave >= 12) {
+                            save_doc_if_needed(&ui, &pad, &st, settings_path, &doc_dirty, false);
+                            strokes_since_autosave = 0;
+                        }
+                        pz_ui_render_topbar(&canvas, &ui, &pad);
+                        pz_ui_render_status(&canvas, &ui, &pad, &st);
+                        present_full(&canvas, &st, false);
+                    }
+                    handled_canvas = true;
+                }
+            }
+
+            if (handled_canvas) continue;
+        }
+
+        /* Handle chrome / toolbar / gallery / modal actions */
+        int doc_idx = -1;
+        PZ_Action act = pz_ui_handle_chrome_input(&ui, &pad, &st, &in, &doc_idx);
+        switch (act) {
+            case PZ_ACT_QUIT:
+                save_doc_if_needed(&ui, &pad, &st, settings_path, &doc_dirty, false);
+                running = false;
+                break;
+            case PZ_ACT_OPEN_QUICK:
+                save_doc_if_needed(&ui, &pad, &st, settings_path, &doc_dirty, false);
+                sk_quick_open(&quick);
+                pz_ui_render(&canvas, &ui, &pad, &st, &preview);
+                sk_quick_draw_handle(&canvas, canvas.w, canvas.h);
+                sk_quick_render(&canvas, &quick, canvas.w, canvas.h);
+                present_full(&canvas, &st, false);
+                break;
+            case PZ_ACT_OPEN_GALLERY:
+                save_doc_if_needed(&ui, &pad, &st, settings_path, &doc_dirty, false);
+                ui.screen = PZ_SCREEN_GALLERY;
+                pz_ui_refresh_gallery(&ui);
+                pz_ui_render(&canvas, &ui, &pad, &st, &preview);
+                sk_quick_draw_handle(&canvas, canvas.w, canvas.h);
+                present_full(&canvas, &st, false);
+                break;
+            case PZ_ACT_CLOSE_GALLERY:
+                pz_ui_render(&canvas, &ui, &pad, &st, &preview);
+                sk_quick_draw_handle(&canvas, canvas.w, canvas.h);
+                present_full(&canvas, &st, false);
+                break;
+            case PZ_ACT_NEW_DOC:
+                save_doc_if_needed(&ui, &pad, &st, settings_path, &doc_dirty, false);
+                create_new_doc(&ui, &pad, &st);
+                doc_dirty = false;
+                strokes_since_autosave = 0;
+                pz_settings_save(&st, settings_path);
+                pz_ui_render(&canvas, &ui, &pad, &st, &preview);
+                sk_quick_draw_handle(&canvas, canvas.w, canvas.h);
+                present_full(&canvas, &st, false);
+                break;
+            case PZ_ACT_OPEN_DOC:
+                if (doc_idx >= 0 && doc_idx < ui.doc_count) {
+                    char full[512];
+                    snprintf(full, sizeof(full), "%s/%s", ui.docs_dir, ui.docs[doc_idx].name);
+                    if (pz_io_load_pzr(&pad, full)) {
+                        snprintf(ui.current_doc, sizeof(ui.current_doc), "%s", ui.docs[doc_idx].name);
+                        snprintf(st.last_doc, sizeof(st.last_doc), "%s", ui.current_doc);
+                        doc_dirty = false;
+                        strokes_since_autosave = 0;
+                        pz_settings_save(&st, settings_path);
+                        pz_ui_set_status(&ui, "Boceto abierto");
+                    } else {
+                        pz_ui_set_status(&ui, "No se pudo abrir");
+                    }
+                }
+                pz_ui_render(&canvas, &ui, &pad, &st, &preview);
+                sk_quick_draw_handle(&canvas, canvas.w, canvas.h);
+                present_full(&canvas, &st, false);
+                break;
+            case PZ_ACT_DELETE_DOC:
+                if (doc_idx >= 0 && doc_idx < ui.doc_count) {
+                    char del_name[PZ_DOC_NAME_MAX];
+                    snprintf(del_name, sizeof(del_name), "%s", ui.docs[doc_idx].name);
+                    pz_io_delete_doc(ui.docs_dir, del_name);
+                    if (strcmp(del_name, ui.current_doc) == 0) {
+                        create_new_doc(&ui, &pad, &st);
+                        doc_dirty = false;
+                    }
+                    pz_ui_refresh_gallery(&ui);
+                }
+                pz_ui_render(&canvas, &ui, &pad, &st, &preview);
+                sk_quick_draw_handle(&canvas, canvas.w, canvas.h);
+                present_full(&canvas, &st, false);
+                break;
+            case PZ_ACT_EXPORT_PNG: {
+                save_doc_if_needed(&ui, &pad, &st, settings_path, &doc_dirty, true);
+                char png_name[PZ_DOC_NAME_MAX];
+                char full[512];
+                pz_io_doc_to_png_name(ui.current_doc, png_name, sizeof(png_name));
+                snprintf(full, sizeof(full), "%s/%s", ui.docs_dir, png_name);
+                if (pz_io_export_png(&pad, full)) {
+                    char msg[96];
+                    snprintf(msg, sizeof(msg), "Exportado %s", png_name);
+                    pz_ui_set_status(&ui, msg);
+                } else {
+                    pz_ui_set_status(&ui, "Error al exportar PNG");
+                }
+                pz_ui_render_status(&canvas, &ui, &pad, &st);
+                present_full(&canvas, &st, false);
+                break;
+            }
+            case PZ_ACT_UNDO: {
+                SK_Rect dr;
+                if (pz_canvas_undo(&pad, &dr)) {
+                    doc_dirty = true;
+                    present_pad_dirty(&canvas, &ui, &pad, &preview, dr,
+                                      (st.refresh_mode == 1) ? SK_REFRESH_DU : SK_REFRESH_GL16);
+                    pz_ui_render_topbar(&canvas, &ui, &pad);
+                    pz_ui_render_status(&canvas, &ui, &pad, &st);
+                    present_full(&canvas, &st, false);
+                }
+                break;
+            }
+            case PZ_ACT_REDO: {
+                SK_Rect dr;
+                if (pz_canvas_redo(&pad, &dr)) {
+                    doc_dirty = true;
+                    present_pad_dirty(&canvas, &ui, &pad, &preview, dr,
+                                      (st.refresh_mode == 1) ? SK_REFRESH_DU : SK_REFRESH_GL16);
+                    pz_ui_render_topbar(&canvas, &ui, &pad);
+                    pz_ui_render_status(&canvas, &ui, &pad, &st);
+                    present_full(&canvas, &st, false);
+                }
+                break;
+            }
+            case PZ_ACT_CLEAR_CONFIRMED:
+                pz_canvas_begin_op(&pad);
+                pz_canvas_clear_ink(&pad);
+                pz_canvas_commit_op(&pad, NULL);
+                doc_dirty = true;
+                pz_ui_set_status(&ui, "Lienzo limpio · puedes Deshacer");
+                pz_ui_render(&canvas, &ui, &pad, &st, &preview);
+                sk_quick_draw_handle(&canvas, canvas.w, canvas.h);
+                present_full(&canvas, &st, true);
+                break;
+            case PZ_ACT_BG_CHANGED:
+                pz_settings_save(&st, settings_path);
+                pz_ui_render(&canvas, &ui, &pad, &st, &preview);
+                sk_quick_draw_handle(&canvas, canvas.w, canvas.h);
+                present_full(&canvas, &st, false);
+                break;
+            case PZ_ACT_REFRESH_CHANGED:
+                pz_settings_save(&st, settings_path);
+                pz_ui_render_status(&canvas, &ui, &pad, &st);
+                pz_ui_render_toolbar(&canvas, &ui, &pad, &st);
+                present_full(&canvas, &st, false);
+                break;
+            case PZ_ACT_REDRAW_CHROME:
+                pz_ui_render_status(&canvas, &ui, &pad, &st);
+                pz_ui_render_toolbar(&canvas, &ui, &pad, &st);
+                present_full(&canvas, &st, false);
+                break;
+            case PZ_ACT_REDRAW_FULL:
+                pz_ui_render(&canvas, &ui, &pad, &st, &preview);
+                sk_quick_draw_handle(&canvas, canvas.w, canvas.h);
+                present_full(&canvas, &st, false);
+                break;
+            default:
+                break;
         }
     }
 
+    save_doc_if_needed(&ui, &pad, &st, settings_path, &doc_dirty, false);
+    pz_canvas_free(&pad);
+    pz_ui_free(&ui);
     sk_canvas_free(&canvas);
     sk_font_shutdown();
     sk_platform_shutdown();

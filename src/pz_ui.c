@@ -515,7 +515,8 @@ void pz_ui_render_toolbar(SK_Canvas *c, const PZ_UI *ui, const PZ_Canvas *pc,
                              pz_tool_name((PZ_Tool)i), lbl_px, active, fg, SK_ALIGN_CENTER);
     }
 
-    /* Row 2: 4 Brush sizes (visual dot diameter) */
+    /* Row 2: 4 Brush sizes (solid dot for ink/shapes, hollow ring for eraser) */
+    bool is_eraser = (pc->tool == PZ_TOOL_ERASER);
     for (int i = 0; i < 4; i++) {
         SK_Rect r = l->size_btns[i];
         bool active = (pc->brush_idx == (uint8_t)i);
@@ -526,7 +527,12 @@ void pz_ui_render_toolbar(SK_Canvas *c, const PZ_UI *ui, const PZ_Canvas *pc,
 
         int max_dr = clamp_i((r.h * 34) / 100, 6, 26);
         int dot_r = clamp_i((max_dr * (i + 1)) / 4, 2, max_dr);
-        sk_fill_circle(c, r.x + r.w / 2, r.y + r.h / 2, dot_r, fg);
+        if (is_eraser) {
+            int er = clamp_i(dot_r + 2, 4, max_dr);
+            sk_circle_outline(c, r.x + r.w / 2, r.y + r.h / 2, er, clamp_i(er / 4, 2, 4), fg);
+        } else {
+            sk_fill_circle(c, r.x + r.w / 2, r.y + r.h / 2, dot_r, fg);
+        }
     }
 
     /* Row 2: 4 Grayscale ink tones */

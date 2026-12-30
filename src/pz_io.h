@@ -15,7 +15,7 @@ extern "C" {
  * and Zero-Dependency Pure-C Grayscale PNG Export
  * ============================================================================ */
 
-#define PZ_MAX_DOCS     64
+#define PZ_MAX_DOCS     256
 #define PZ_DOC_NAME_MAX 64
 
 typedef struct {

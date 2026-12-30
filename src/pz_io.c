@@ -64,9 +64,17 @@ static uint32_t crc32_calc(const uint8_t *data, size_t len) {
 static uint32_t adler32_update(uint32_t a, const uint8_t *data, size_t len) {
     uint32_t s1 = a & 0xFFFFu;
     uint32_t s2 = (a >> 16) & 0xFFFFu;
-    for (size_t i = 0; i < len; i++) {
-        s1 = (s1 + data[i]) % 65521u;
-        s2 = (s2 + s1) % 65521u;
+    /* Defer modulo per RFC 1950 / zlib chunking (5552 bytes max before u32 overflow) */
+    while (len > 0) {
+        size_t chunk = (len > 5552u) ? 5552u : len;
+        len -= chunk;
+        for (size_t i = 0; i < chunk; i++) {
+            s1 += data[i];
+            s2 += s1;
+        }
+        s1 %= 65521u;
+        s2 %= 65521u;
+        data += chunk;
     }
     return (s2 << 16) | s1;
 }

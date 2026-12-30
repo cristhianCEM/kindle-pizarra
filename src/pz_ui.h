@@ -14,7 +14,9 @@ extern "C" {
 #endif
 
 /* ============================================================================
- * Kindle Pizarra - Portrait E-Ink UI (Sketchpad + Gallery + Modals)
+ * Kindle Pizarra - Portrait E-Ink UI
+ * - Maximum canvas space (~84%+ of screen height) with slim top/bottom bars
+ * - Picker modals/popovers for Shapes (8 + line/fill), Brush/Tone, and Options
  * ============================================================================ */
 
 #define PZ_GALLERY_PER_PAGE 6
@@ -27,7 +29,10 @@ typedef enum {
 typedef enum {
     PZ_MODAL_NONE = 0,
     PZ_MODAL_CLEAR = 1,
-    PZ_MODAL_DELETE = 2
+    PZ_MODAL_DELETE = 2,
+    PZ_MODAL_SHAPES = 3,
+    PZ_MODAL_BRUSH = 4,
+    PZ_MODAL_OPTIONS = 5
 } PZ_Modal;
 
 typedef enum {
@@ -40,10 +45,12 @@ typedef enum {
     PZ_ACT_OPEN_GALLERY,
     PZ_ACT_CLOSE_GALLERY,
     PZ_ACT_EXPORT_PNG,
+    PZ_ACT_FORCE_GC16,
     PZ_ACT_UNDO,
     PZ_ACT_REDO,
     PZ_ACT_CLEAR_CONFIRMED,
     PZ_ACT_BG_CHANGED,
+    PZ_ACT_STYLE_CHANGED,
     PZ_ACT_REFRESH_CHANGED,
     PZ_ACT_REDRAW_FULL,
     PZ_ACT_REDRAW_CHROME
@@ -57,29 +64,30 @@ typedef struct {
     int st_h;
     int tb_h;
 
-    /* Top bar */
+    /* Slim Top Bar: [GAL.][+]  [UNDO][REDO][CLEAR]  [OPC.][GEAR][SALIR] */
     SK_Rect btn_gal;
     SK_Rect btn_new;
     SK_Rect btn_undo;
     SK_Rect btn_redo;
     SK_Rect btn_clear;
-    SK_Rect btn_png;
+    SK_Rect btn_opts;
     SK_Rect btn_gear;
     SK_Rect btn_exit;
 
-    /* Status strip */
+    /* Slim status strip */
     SK_Rect status_rect;
 
-    /* Canvas area (screen coords matching PZ_Canvas w x h) */
+    /* Maximum Canvas Area */
     SK_Rect canvas_rect;
 
-    /* Bottom toolbar */
+    /* Single-Row Bottom Toolbar (6 clean controls) */
     SK_Rect tb_rect;
-    SK_Rect tool_btns[PZ_TOOL_COUNT];
-    SK_Rect size_btns[4];
-    SK_Rect tone_btns[4];
-    SK_Rect bg_btn;
-    SK_Rect refr_btn;
+    SK_Rect btn_pen;
+    SK_Rect btn_spray;
+    SK_Rect btn_eraser;
+    SK_Rect btn_fill;
+    SK_Rect btn_shapes;
+    SK_Rect btn_brush;
 
     /* Gallery screen */
     SK_Rect gal_back_btn;
@@ -92,10 +100,33 @@ typedef struct {
     SK_Rect gal_prev_btn;
     SK_Rect gal_next_btn;
 
-    /* Confirmation modal */
+    /* Confirm modal (Clear / Delete) */
     SK_Rect modal_card;
     SK_Rect modal_cancel;
     SK_Rect modal_confirm;
+
+    /* Shapes picker modal */
+    SK_Rect sh_card;
+    SK_Rect sh_done;
+    SK_Rect sh_items[PZ_SHAPE_COUNT];
+    SK_Rect sh_lines[PZ_LINE_COUNT];
+    SK_Rect sh_fills[PZ_FILL_COUNT];
+
+    /* Brush/Tone floating popover anchored above bottom bar */
+    SK_Rect br_card;
+    SK_Rect br_done;
+    SK_Rect br_sizes[4];
+    SK_Rect br_tones[4];
+    SK_Rect br_lines[PZ_LINE_COUNT];
+
+    /* Options modal (Templates, Refresh, Export PNG, GC16, Quick Settings) */
+    SK_Rect op_card;
+    SK_Rect op_done;
+    SK_Rect op_bgs[PZ_BG_COUNT];
+    SK_Rect op_refrs[3];
+    SK_Rect op_export_png;
+    SK_Rect op_clean_gc16;
+    SK_Rect op_quick;
 } PZ_Layout;
 
 typedef struct {

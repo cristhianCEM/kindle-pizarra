@@ -1,0 +1,47 @@
+#!/bin/sh
+# Name: Pizarra
+# Author: Kindle Classic Suite
+# Icon: data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAASwAAAHCCAAAAABwWKtbAAAOw0lEQVR42u3di38UxQEHcP+MDRBCooZ3CBR5hiiE0pQARmBJBcLbROuLKi/FChaF8i4FbJFaqQSw9AFSFGq01Y9Eoh5C+PAQrHw0UQxghBSDp9ZsZ3Z2s++73btNbm73Nx8+SZib25v5fnZmZ+exd1MUwXW4CQTAAhawgAUsYIEAWMACFrBCgCUgWAKwgAUsvrHQjDt7AAtYwOITqwKhwj0WLoLAAhawgAUsYAELWMACFrCABSxgAQtYwAIWsIAFLGABC1jACh2W01ykc5LY742dxO3nJpMrYAELWMAClvaZCcbFPl7so7Tfq8ACFrCABSy/seyuaMACFrCABayUYrm4dYidGRf3I6bDJ3O74+I2C1jAAhawgOX9NiaZF+yuaP5c+YAFLGABC1g+YiV4hXRxb+Tpv8ACFrCABawEsRK87QjJ4B+wgAUsYPGKFZYALGABC1jAAhawgAUsYAELWMACVgdhRUhgv9SfETmK/dTiIw5v1ieJlz6ij2fJ6R/Kz3TA0mVX+6m9oo9xerfyL276iN17WfqIkI5YQiJYhvd6woqw9JF0qoaGAit1JaI7c/S1KmKPpavCTukNado+MyJEIunSZrk4swTHNsX+zHJKb1sNI+l0Zrlos+JimdosT1hp1WY5XA2V/LfFCK6uhvoqGcCrIfpZwAIWsIAFLGABC1jAAhawgAUsYAELWMACFrCCgRUNfQAWsIAFLGABC1jAAhawgAUsYAELWMACFrCABSxgAQtYwAIWsIAFLGABi0+soC5rABaw0gtLClwAFrCABSxgAQtYwAIWsIAFLGABC1jAAhawgOWAdfWqXRbSJ7Yjsa4ePmyTpzSKBRanWKiGaOCBBSxgAQtYwAIWsIAFLGABC1jAAhawgBVSrObq9ZXF+dkZGdn5xZXrq5uB5RTqt5aal1GXbq0PMZbz4G31TPtl5zOrwzqs7DgtsL/UeZV+abX3iYX2iuUAq+pOFaZoSVVtQ0tra0tD7XNTB6mxlfVhxLI/2au6MZOS7Q3GtA3bS9gr2VUhrIa2YZHyENlauxdrlcfrLsLVkPYWymSMybVOCWonywnKmoF1qVim2B4rzXY5SfElj6VKKPCM1SxbFdXFTlVXJGs1hxxLroPlLfGStZTLNTHcWHLbXuGm8BUeW3mS+qLnwDVWlXxeuSu9fG5VhRerPpu2Vy3uSt9C263s+tBiVdID1Lktfp3clw8rVnXcPoNND6I6pFj03nmyl74T7Z2WhhNLPrFqvWDVeji1AoY1022vwdh/mBlGrHrPJ5ZyatWHEGsrHZPxeh9LR2y2hhCr1NulULsgloYPq5m+ucErVgN9V3PosOi1sMj7eFKR2+thELDahmnXk5eXeB/oXULett5NWp+w+JjdqdTdFnuYQqC33rPdpPUHi5PZnWJdx8EDFu08jA4JlnZa5+vbd/fVkLbw+SGphlqgozMt3hv4FvK2wgMuQqCuhhnk5VbvWK2CMLTCTQBWWLFQDT1g5SfSgXdu4IPdgy/2Puagdh2KQ4dV6WmuxtAprQwdluF2x31wut3BjXTYb6QxRIPBPwwrY8ICU2GYZMUkK6bvsTAES474md2RL4jqYjY3w8rqYjaXQ9CBmt1puy0Wyt1NWCjLJN1ObgRqdocFtgDXDYC6ADdEWJbTmi3tvhivaumWdruvhn4s7TYd90xe79zc/IkvYNNA3HXw18szlVSDDmA7SuwsfzpYS9Z1LTY6xQqnB5JcdC+ZOUekaF2qsIUuxr3W7XTlwGI5TM8ShD5XU7OhvCrbdnOmJNltzkxRqBZzBGHkYiXMInl6MkW77+srbbb9Vi0pstn2m6KwTxxDGqoFKtbiUYIwJGWPKqh2u6E8NeFFURwqCIVtVovnCkK3y6l7roPbRxWkIjwriuIAQZigYS0UhIxzeAiGNXy/SmRYd3KEJfH5eJWmWdRKHGKohvNSWw15DW9NlK1oA5+1sA2LXHsG4ylH5nC4VFQC6TqMUq1mk8ItBZYpvDJatRILSYHGMKvyboLQuwlYpu5yX1ELeaREPcfNnldGehFC5x142JgxbBZG67DEvtplOnNlFFiG8CshY7IeSxzaWbHqUxUFliH8QhByRGOYNCLv1lt6DSo5EgWWPnwnz5iLdmHuiRQ+EorH2EsTaO+gwc7q4f+k9GFj/MV+OIJkf200OstqtfRSFFj62KN9SO7/QAqxyWI1qiVlszt8xr5Kr3p/o4U4abYqTOnDxjgMu+hg+xusFNuMVkPxBFxzV1QQhnygFmOFob3C44LNXVFBKL6glWOz1staiWcrW7qiwt2GmZua5TLVXQV78SBq46gonbf5ubkol37dr29un3ckYOnDZfp02cctRVlHYkeclYClD+cKWVfUFGizPqFRApY+HKVjMNstBbmfzjF9KwFLH17tQrL8V3Mxrk0lsfPVNMDSdUVfN5fik7Ek+ikJWIawheR38DFzIY7TIeTfSsAyhBWmrigL/+pBondKwDKER0huf/aVuQh/J7GdDkq8Y914+dAHe451WFeUzgPeZynB8yS2d43ENda5B3pmsXmBjKxhu5o6oCtK11g8ZikA3ZlccFbiGOvre7uaFof02d3eXVG6pm+NJf9PkNjxjRK/WOfHdLJZdZQ1oz2tavMcu6IzvpX4xdrYyWE9W4917WZ1iHZF/2LOfPM0EvuwNTU3X+e+LcsAlGH4X6+z7TOsvJscO9e+K7pc4vR7d0jsqjaYTiPn1zSR2J2bZ/XTuBa0x9QE3ak9KGLO+olhSleUx+/dIbGRHipK/1X6tB8u6aa+kHfFd6ynyWF/8rE55//uqXZFOfzeHRJ7RCUZsMWSdsnNasv1us/V8FH7rihpADIO2h+BhwZ+sdpO2e4N+GGKenLN87Np/98ccsR7Lfn+I20haxzewwGWugx+/GcOCU6o22Ye88/qinNXdPgZiVusteoq7hhpJitpfuyX1XnaFV1tyfUvSey4LyRusZQtJ133xUx1sIvS/rf6YvUu7Yo+Z8n0A7QrGpW4xZrGELqdipPunVtZwok3fLA6nGnbFZ1u3xXlBmuNst3x87gpo1NZ0p4XkrbaQw5za7U5x5+WKF1RXrHuZgDDXT0scZTSm092M8Gzzl3RTRK/WE8p/U2XpVT294z9Oikr2hUdY1mR9mYvEv2ixC/WQVb4cT+4LedSpSYmcW7V0e2eZU3m7O6j96L/kPjFqmI3y/08NNlKtR2YsBUd/rTpir5Aq/cRiV+sT9hK6VvqvdYh90+GsoQv6a35XEtmN9B287TEL1br7ay9+thbcecrl4SErD66Q+6rnbXril6UOMaaxG4H3/Na4LuY1qQErN6j51VXQRjZaMjqg/RJHN9IHGONZ2V+xnuRn2DvXOO9K0rH9/cepj1bXUb/S7uiD7k7QoqwdrMSJzRePCGxMQi5K/paNLrH0GzVjyP/XSbxjHWcNe4LE2umlUGItZ67ore9T7P2O/LXo0o264aT//xG4hnrSi7rNCTaARCZ1mse3vKMriu6kvz9tNYV/ZPENdbAJPuWLX3YaP1Lrt+xgCSf8qWaOfqUki3k9346n3RA4hNLGaZdxy6ExxIfFD7JpoI6f+TuCKv702dp6HJ3D/n/Lrkr2vNtD3lIwYTFK6wSbUlmuuFMd/kYt112c4Tj9ARabMgeHU2ko1fDTnvJQ8djvcnmUscnNzdTo8xwfOcibW+S8BFj9i6PZs+/uSjxisVOa7Z9dmKyczMrBO0iETstbdu7XzXl73wOiZ3+jbc8dHgDz0YOelxOeghvC9O6J27CrpZKGI1eL3f9uPQUYu1iRdzpw+DwRsF8jjrfTe425k7uihb8WeIb6xQblrnfl2kHZa5jfMxEF+Q0+wyZO1lAojZ6/8AOxlouZ/0hyZ+gzHasji+6SZ+3t3p76oqmFqvoe7+m/5TBwLmx7wjpA5N0Wdvf2VtXNHXVMFMQMk/4N7GcxyzmOCYYoEzPavVwB72+vC2lAZZ0avnyU/5ZSa2FzGJD7PEcQcitUTJGLwtDE8xCui/tjhYwjCn2Q9fZ2gqv9V+QbL1P5yvGfi6FE0tqVpYkTbd7caJh/eAdJT+iv6YlPKmd/psGrg1hFGWOc23GMCbxjwrADovrymBg32vmV/rbWGXuCzWWdENZZJlvusw+aUM1M5kPCsbeHWX9Vsbj+simLDNV72XJfUxANjopdz7CfN36rTKjVJfRB5P9lKDsClPXBmY/r8YcMSyl7zLp3eQ/JDBb6PaqLGXnWcRwPVXFeT8+Izj7DV9q2yM1j45//l47sXKWfeXPRwRoc2Z0bhvPiH9ev7ltX9kG3z6Bm707fsQu0s4m9Uo4fIePn8bL3h1/Yj+bYbwC/vSQr58WLCxJ2par6ysc9fnTAlUN5fCGMoR133nfPy2Iu+9ffrCAfq+W/yGgjyo4dUoCVmoDsIAFLGABC1jAAhawgAUsYAELWMACFrDChZU237vDwbBy2nzvjlMssDjFQjVEAw8sYAELWMACFrCABSxgAQtYwAKWL1iBDMACVhphhSoAC1jAAhawgAUsYAELWMACFrCABSxgAQtYwAIWsIAFLGClE1ZO6AOw2gerMfQBWMACFrCABSxgAQtYwAoHVk6O/je7dTDHa7FavJZaey1evPPxrccGVjCwtGyaM64VxpzSuXCxCh3v+MAKEpYdgL662FWZ5LGMx0+OClg8YhmzaYaJjRWrGddfMqwXCOPxk6UCVjpVQ42yfaqh8fhp3mYBC10HYHF7u6M12Lg3BBaGaIAFLGABC1jAih9E5Zcoyj/IL1GOZX+zePuU+p+i3ZHZ0diL+pRtMWKaYilE5r9EUwr966Lup/OxRdNx4r8rvbBE5S+x0X8ssTEwWKyW6ArniGWpjObjWVOajulPLeSgGupPrphnlmjisTuz9EDWCh+INsvcfjlUQzE+lrnqpTOW7goV52poStloTOmizbIeAf0sdEqBBSxgAQtYwAJWALAQ3GMh2HsAC1jA4g8LwflhwsACFrD4wkKIHYAFLGABC1jAQgAWsIAFLGAFNPwffJZ5Za8PM64AAAAASUVORK5CYII=
+# DontUseFBInk
+
+# Scriptlet launcher for modern Kindle jailbreaks (5.16.3+ / Universal Hotfix / Jobman).
+# Place this file in /mnt/us/documents/Pizarra.sh and the folder in /mnt/us/games/kindle-pizarra/
+
+APP_DIR="/mnt/us/games/kindle-pizarra"
+SRC_BIN="$APP_DIR/kindle_pizarra"
+RUN_BIN="/var/tmp/kindle_pizarra"
+
+if [ ! -f "$SRC_BIN" ]; then
+    echo "Missing binary: $SRC_BIN" > /tmp/kindle_pizarra.log
+    eips 2 2 "Pizarra: falta $SRC_BIN" 2>/dev/null || true
+    exit 0
+fi
+
+# Kill any stale previous instance so EVIOCGRAB can never remain stuck
+if command -v killall >/dev/null 2>&1; then
+    killall kindle_pizarra 2>/dev/null || true
+else
+    for p in $(pidof kindle_pizarra 2>/dev/null); do
+        kill "$p" 2>/dev/null || true
+    done
+fi
+sleep 0 2>/dev/null || true
+
+# /mnt/us is mounted noexec on modern Kindle firmware (5.16+), so run from /var/tmp
+rm -f "$RUN_BIN" 2>/dev/null || true
+cp -f "$SRC_BIN" "$RUN_BIN" || { RUN_BIN="/tmp/kindle_pizarra"; rm -f "$RUN_BIN" 2>/dev/null || true; cp -f "$SRC_BIN" "$RUN_BIN"; }
+chmod +x "$RUN_BIN"
+
+# Prevent Kindle screensaver while drawing (restored on exit)
+PREV_SS="$(lipc-get-prop com.lab126.powerd preventScreenSaver 2>/dev/null || echo 0)"
+lipc-set-prop com.lab126.powerd preventScreenSaver 1 2>/dev/null || true
+
+cleanup() {
+    lipc-set-prop com.lab126.powerd preventScreenSaver "${PREV_SS:-0}" 2>/dev/null || true
+    lipc-set-prop com.lab126.appmgrd start app://com.lab126.booklet.home 2>/dev/null || true
+}
+trap cleanup EXIT INT TERM
+
+cd "$APP_DIR" || exit 0
+"$RUN_BIN" > /tmp/kindle_pizarra.log 2>&1
+exit 0

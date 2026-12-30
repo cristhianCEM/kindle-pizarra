@@ -6,31 +6,38 @@ Reutiliza la arquitectura portrait vectorial e-ink compartida (`sk_*`, `FBInk`, 
 
 ---
 
-## Características principales (`v1.0.0`)
+## Características principales (`v1.1.0`)
 
+- **Lienzo máximo (~84 % de la altura de pantalla):**
+  - Una sola barra inferior compacta y una cabecera delgada dejan la mayor parte de la pantalla libre para dibujar.
+  - Los controles secundarios se agrupan en **modales/popovers** limpios (`Formas`, `Trazo` y `Opciones`) en lugar de filas llenas de botones repetitivos.
 - **Capa de tinta separada del fondo (plantillas no destructivas):**
   - El borrador elimina solo tus trazos y deja intacta la plantilla debajo.
-  - 4 plantillas intercambiables en cualquier momento: **Blanco**, **Cuadrícula (`Cuadr.`)**, **Punteado (`Puntos`)** y **Renglones (`Rengl.`)**.
+  - 4 plantillas seleccionables desde **`OPC.`**: **Blanco**, **Cuadrícula (`Cuadr.`)**, **Punteado (`Puntos`)** y **Renglones (`Rengl.`)**.
 - **Herramientas táctiles pensadas para e-ink:**
-  - **Pluma** (interpolación continua por cápsula sin puntos sueltos al trazar rápido).
-  - **Borrador** (radio ampliado para mayor comodidad con el dedo).
-  - **Línea**, **Rectángulo (`Rect.`)** y **Círculo** con vista previa en vivo sin mutar el lienzo hasta soltar, y trazos discretos herméticos.
-  - **Relleno (`Relleno`)** por *scanline flood fill* iterativo (sin recursión).
-  - **4 grosores** escalados automáticamente a la resolución de pantalla y **4 tonos de gris** (`Negro`, `Oscuro`, `Medio`, `Suave`).
+  - **Pluma** (interpolación continua por cápsula).
+  - **Aerógrafo (`Aeróg.`)** con rocío punteado suave ideal para sombreado en tinta electrónica.
+  - **Borrador (`Borr.`)** con tamaño ampliado y vista de aros huecos en el selector de grosor.
+  - **Relleno (`Rell.`)** por *scanline flood fill* iterativo (sin recursión).
+  - **Formas (`Formas ▾`)** — modal `4 × 2` con **8 formas básicas**:
+    - **Línea**, **Flecha**, **Rectángulo**, **Círculo**, **Triángulo**, **Rombo**, **Nube** y **Estrella**.
+    - **Tipo de línea:** **Sólida**, **Rayas** (discontinua) y **Puntos** (punteada).
+    - **Tipo de relleno** (formas cerradas): **Sin**, **Sólido** (borde oscuro automático sobre tonos grises) y **Trama** (achurado diagonal).
+    - Vista previa en vivo no destructiva antes de soltar el dedo.
+  - **Trazo y tono (`Trazo ▾`)** — panel desplegable con 4 grosores (`Fino`, `Medio`, `Grueso`, `Ancho`), 4 tonos (`Negro`, `Oscuro`, `Medio`, `Suave`) y acceso rápido al tipo de línea.
 - **Deshacer / Rehacer eficiente:**
-  - Pila de parches dispersos (*diff spans*) sin pérdida de hasta **24 pasos** (presupuesto máximo de 8 MB en RAM), incluyendo la acción **Limpiar lienzo**.
-- **Modos de refresco e-ink:**
-  - **`Híb.` (por defecto):** refresco parcial rápido `DU` al arrastrar y pulido `GL16` al soltar tonos grises, formas o rellenos.
-  - **`DU`:** blanco y negro rápido con trama Bayer `4×4` (máxima respuesta).
-  - **`GL16`:** 16 niveles de gris suaves (*aspecto papel*).
+  - Pila de parches dispersos (*diff spans*) sin pérdida de hasta **24 pasos** (presupuesto máximo de 8 MB en RAM), incluyendo **Limpiar lienzo**.
+- **Opciones (`OPC.`) y refresco e-ink:**
+  - **Plantillas**, estilo de refresco (**`Híbrido`**, **`DU (B/N)`**, **`GL16`**), **Exportar PNG**, **Limpiar `GC16`** y acceso directo a **Config. Rápida Kindle (`sk_quick`)**.
+  - En modo **`Híbrido`**, arrastra con `DU` rápido y pule toda el área `drag_dirty` con `GL16` al soltar para evitar parches moteados sobre plantillas o grises.
 - **Tema Claro / Oscuro (modo pizarra):**
-  - Accesible desde el panel **Configuración Rápida Kindle (`sk_quick`)** con el botón de engranaje (`SK_ICON_GEAR`) o deslizando hacia abajo desde la barra superior (no interfiere al dibujar cerca del borde superior del lienzo).
+  - Accesible desde **`⚙` (`SK_ICON_GEAR`)** o deslizando desde la barra superior (no interfiere al dibujar cerca del borde superior).
   - En modo **Oscuro**, el lienzo se invierte como una pizarra negra con tiza blanca y gris.
 - **Guardado atómico, galería y exportación a PNG:**
-  - Formato nativo compacto **`.pzr`** (cabecera `PZR1` con CRC-32 + compresión PackBits RLE y escritura atómica `.tmp` + `rename`).
-  - **Galería** paginada (`2×3`) con miniaturas proporcionales para abrir, crear o borrar bocetos (con confirmación).
-  - **Exportación a PNG** en C puro (sin dependencias externas, escala de grises de 8 bits) directo en **`/mnt/us/pizarras/`** para sacar tus dibujos por USB o SSH.
-  - Preferencias persistentes en `/mnt/us/games/kindle-pizarra/.kindle_pizarra_save`.
+  - Formato nativo compacto **`.pzr`** (cabecera `PZR1` con CRC-32 + compresión PackBits RLE y escritura atómica).
+  - **Galería** paginada (`2×3`, hasta 256 documentos) con miniaturas proporcionales.
+  - **Exportación a PNG** en C puro (8-bit escala de grises, Adler-32 por bloques) en **`/mnt/us/pizarras/`**.
+  - Preferencias persistentes v2 en `/mnt/us/games/kindle-pizarra/.kindle_pizarra_save` (compatible con archivos v1).
 
 ---
 
@@ -47,27 +54,16 @@ Reutiliza la arquitectura portrait vectorial e-ink compartida (`sk_*`, `FBInk`, 
    ```sh
    sh /mnt/us/games/kindle-pizarra/kterm_run.sh
    ```
-   Los bocetos guardados (`.pzr`) y las imágenes exportadas (`.png`) se almacenan en `/mnt/us/pizarras/` (fallback `/mnt/us/games/kindle-pizarra/pizarras/` o `/tmp/pizarras/`).
 
 ---
 
 ## Compilación y pruebas en PC
 
 ```powershell
-# Compilar binario headless para PC
-python build.py host
-
-# Pruebas unitarias (155 checks) + 13 previsualizaciones PNG
-python build.py test
-
-# Solo binario estático ARMv7hf para Kindle
-python build.py kindle
-
-# Generar portada/ícono y empaquetar dist/ (incluye licencias y disclaimer)
-python build.py package
-
-# Release completa (tests + package + build/releases/kindle-pizarra-v1.0.0.zip)
-python build.py release
+python build.py test      # Pruebas unitarias + 13 previsualizaciones PNG
+python build.py kindle    # Binario estático ARMv7hf para Kindle
+python build.py package   # Portada/ícono + dist/ (con licencias y disclaimer)
+python build.py release   # Tests + package + build/releases/kindle-pizarra-v1.1.0.zip
 ```
 
 ---

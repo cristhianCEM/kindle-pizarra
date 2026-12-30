@@ -109,6 +109,72 @@ static void test_shapes_and_watertight_fill(void) {
     pz_canvas_free(&c);
 }
 
+static void test_spray_and_extended_shapes(void) {
+    PZ_Canvas c;
+    CHECK(pz_canvas_init(&c, 260, 220));
+
+    /* Airbrush scatters pixels deterministically and supports undo */
+    CHECK(pz_canvas_begin_op(&c));
+    SK_Rect sr = pz_canvas_spray_at(&c, 60, 60, 20, 0x00u);
+    pz_canvas_spray_to(&c, 60, 60, 120, 60, 20, 0x00u);
+    CHECK(sr.w > 30 && sr.h > 30);
+    SK_Rect dr;
+    CHECK(pz_canvas_commit_op(&c, &dr));
+    int spray_px = 0;
+    for (int i = 0; i < c.w * c.h; i++) {
+        if (c.ink[i] == 0x00u) spray_px++;
+    }
+    CHECK(spray_px > 20);
+    CHECK(pz_canvas_undo(&c, &dr));
+    CHECK(pz_canvas_is_empty(&c));
+
+    /* Test all 8 shapes with solid/dashed/dotted and none/solid/hatch */
+    for (int sh = 0; sh < PZ_SHAPE_COUNT; sh++) {
+        pz_canvas_reset_blank(&c);
+        CHECK(pz_canvas_begin_op(&c));
+        PZ_LineStyle ls = (PZ_LineStyle)(sh % PZ_LINE_COUNT);
+        PZ_FillStyle fs = (PZ_FillStyle)(sh % PZ_FILL_COUNT);
+        pz_canvas_draw_shape(&c, (PZ_ShapeKind)sh, ls, fs,
+                             60, 60, 180, 150, 3, pz_tone_value(1));
+        CHECK(pz_canvas_commit_op(&c, &dr));
+        CHECK(!pz_canvas_is_empty(&c));
+    }
+
+    /* Solid-filled cloud with gray tone draws dark outline (0x00) and gray interior (0x8C) */
+    pz_canvas_reset_blank(&c);
+    pz_canvas_draw_shape(&c, PZ_SHAPE_CLOUD, PZ_LINE_SOLID, PZ_FILL_SOLID,
+                         40, 40, 220, 160, 3, pz_tone_value(2));
+    CHECK(c.ink[100 * c.w + 130] == pz_tone_value(2));
+    bool saw_dark_border = false;
+    for (int i = 0; i < c.w * c.h; i++) {
+        if (c.ink[i] == 0x00u) saw_dark_border = true;
+    }
+    CHECK(saw_dark_border);
+
+    /* Non-destructive preview for new shape kind (star + hatch) leaves ink empty */
+    pz_canvas_reset_blank(&c);
+    uint8_t dst[260 * 220];
+    PZ_ShapePreview pv = {
+        .active = true,
+        .shape = PZ_SHAPE_STAR,
+        .line_style = PZ_LINE_SOLID,
+        .fill_style = PZ_FILL_HATCH,
+        .x0 = 40, .y0 = 40,
+        .x1 = 180, .y1 = 180,
+        .radius = 2,
+        .tone = 0x00u
+    };
+    pz_canvas_composite_rect(&c, &pv, dst, 260, 220, 260, 0, 0, (SK_Rect){ 0, 0, 260, 220 });
+    CHECK(pz_canvas_is_empty(&c));
+    int pv_ink = 0;
+    for (int i = 0; i < 260 * 220; i++) {
+        if (dst[i] == 0x00u) pv_ink++;
+    }
+    CHECK(pv_ink > 100);
+
+    pz_canvas_free(&c);
+}
+
 static void test_template_and_preview_non_destructive(void) {
     PZ_Canvas c;
     CHECK(pz_canvas_init(&c, 220, 180));
@@ -118,7 +184,9 @@ static void test_template_and_preview_non_destructive(void) {
     memset(dst, 0xAA, sizeof(dst));
     PZ_ShapePreview pv = {
         .active = true,
-        .tool = PZ_TOOL_LINE,
+        .shape = PZ_SHAPE_LINE,
+        .line_style = PZ_LINE_SOLID,
+        .fill_style = PZ_FILL_NONE,
         .x0 = 20, .y0 = 20,
         .x1 = 120, .y1 = 20,
         .radius = 2,
@@ -193,7 +261,7 @@ static void test_io_roundtrip_and_png(void) {
     pz_io_doc_label(name, label, sizeof(label));
     CHECK(strcmp(label, "boceto_007") == 0);
 
-    /* Settings roundtrip + corruption check */
+    /* Settings roundtrip (v2: shape_kind, line_style, fill_style) + corruption check */
     PZ_Settings st;
     pz_settings_defaults(&st);
     st.contrast_mode = 1;
@@ -201,6 +269,9 @@ static void test_io_roundtrip_and_png(void) {
     st.default_bg = (uint8_t)PZ_BG_GRID;
     st.brush_idx = 3;
     st.tone_idx = 1;
+    st.shape_kind = (uint8_t)PZ_SHAPE_CLOUD;
+    st.line_style = (uint8_t)PZ_LINE_DASHED;
+    st.fill_style = (uint8_t)PZ_FILL_HATCH;
     st.next_doc_seq = 42;
     CHECK(pz_settings_save(&st, "build/test_pz_dir/settings.bin"));
 
@@ -211,6 +282,9 @@ static void test_io_roundtrip_and_png(void) {
     CHECK(loaded.default_bg == (uint8_t)PZ_BG_GRID);
     CHECK(loaded.brush_idx == 3);
     CHECK(loaded.tone_idx == 1);
+    CHECK(loaded.shape_kind == (uint8_t)PZ_SHAPE_CLOUD);
+    CHECK(loaded.line_style == (uint8_t)PZ_LINE_DASHED);
+    CHECK(loaded.fill_style == (uint8_t)PZ_FILL_HATCH);
     CHECK(loaded.next_doc_seq == 42);
 
     /* Flip 1 byte in settings -> load must reject & restore defaults */
@@ -286,6 +360,7 @@ int main(void) {
     test_shapes_and_watertight_fill();
     test_template_and_preview_non_destructive();
     test_history_limit_and_import();
+    test_spray_and_extended_shapes();
     test_io_roundtrip_and_png();
     printf("PASS: %d checks (kindle-pizarra v%s)\n", g_checks, APP_VERSION);
     return 0;

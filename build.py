@@ -16,7 +16,7 @@ import subprocess
 import sys
 import zipfile
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 BUILD_DIR = os.path.join(ROOT, "build")
@@ -166,13 +166,13 @@ def run_tests() -> None:
         ("1072x1448", "blank_dots", "blank_dots"),
         ("1072x1448", "sketch", "sketch"),
         ("1072x1448", "sketch_grid", "sketch_grid"),
-        ("1072x1448", "sketch_lines", "sketch_lines"),
-        ("1072x1448", "shape_preview", "shape_preview"),
+        ("1072x1448", "modal_shapes", "modal_shapes"),
+        ("1072x1448", "modal_brush", "modal_brush"),
+        ("1072x1448", "modal_options", "modal_options"),
         ("1072x1448", "confirm_clear", "confirm_clear"),
         ("1072x1448", "gallery", "gallery"),
         ("1072x1448", "quick_settings", "quick_settings"),
         ("1072x1448", "dark_mode", "dark_mode"),
-        ("1072x1448", "du_mode", "du_mode"),
         ("1236x1648", "pw5_sketch", "sketch"),
         ("600x800",   "basic_sketch", "sketch"),
         ("1860x2480", "scribe_sketch", "sketch"),

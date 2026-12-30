@@ -25,13 +25,38 @@ extern "C" {
 
 typedef enum {
     PZ_TOOL_PEN = 0,
-    PZ_TOOL_ERASER = 1,
-    PZ_TOOL_LINE = 2,
-    PZ_TOOL_RECT = 3,
-    PZ_TOOL_CIRCLE = 4,
-    PZ_TOOL_FILL = 5,
+    PZ_TOOL_SPRAY = 1,
+    PZ_TOOL_ERASER = 2,
+    PZ_TOOL_FILL = 3,
+    PZ_TOOL_SHAPE = 4,
     PZ_TOOL_COUNT
 } PZ_Tool;
+
+typedef enum {
+    PZ_SHAPE_LINE = 0,
+    PZ_SHAPE_ARROW = 1,
+    PZ_SHAPE_RECT = 2,
+    PZ_SHAPE_CIRCLE = 3,
+    PZ_SHAPE_TRIANGLE = 4,
+    PZ_SHAPE_DIAMOND = 5,
+    PZ_SHAPE_CLOUD = 6,
+    PZ_SHAPE_STAR = 7,
+    PZ_SHAPE_COUNT
+} PZ_ShapeKind;
+
+typedef enum {
+    PZ_LINE_SOLID = 0,
+    PZ_LINE_DASHED = 1,
+    PZ_LINE_DOTTED = 2,
+    PZ_LINE_COUNT
+} PZ_LineStyle;
+
+typedef enum {
+    PZ_FILL_NONE = 0,
+    PZ_FILL_SOLID = 1,
+    PZ_FILL_HATCH = 2,
+    PZ_FILL_COUNT
+} PZ_FillStyle;
 
 typedef enum {
     PZ_BG_BLANK = 0,
@@ -42,8 +67,10 @@ typedef enum {
 } PZ_BgTemplate;
 
 typedef struct {
-    bool active;
-    PZ_Tool tool;
+    bool         active;
+    PZ_ShapeKind shape;
+    PZ_LineStyle line_style;
+    PZ_FillStyle fill_style;
     int x0, y0;
     int x1, y1;
     int radius;
@@ -63,9 +90,13 @@ typedef struct {
     uint8_t *stroke_backup;  /* w * h snapshot taken at begin_op() */
 
     PZ_BgTemplate bg;
-    PZ_Tool tool;
-    uint8_t brush_idx;       /* 0..3 */
-    uint8_t tone_idx;        /* 0..3 */
+    PZ_Tool       tool;
+    PZ_ShapeKind  shape_kind;
+    PZ_LineStyle  line_style;
+    PZ_FillStyle  fill_style;
+    uint8_t       brush_idx; /* 0..3 */
+    uint8_t       tone_idx;  /* 0..3 */
+    uint32_t      spray_rng; /* deterministic PRNG for airbrush stippling */
 
     bool op_active;
     bool op_has_dirty;
@@ -78,13 +109,19 @@ typedef struct {
     size_t history_bytes;
 } PZ_Canvas;
 
-/* Tone / brush helpers (4 ink tones, 4 brush sizes scaled to canvas width) */
-uint8_t pz_tone_value(uint8_t tone_idx);
+/* Label & sizing helpers */
+uint8_t     pz_tone_value(uint8_t tone_idx);
 const char *pz_tone_name(uint8_t tone_idx);
-int     pz_brush_radius(const PZ_Canvas *pc, uint8_t brush_idx);
-int     pz_eraser_radius(const PZ_Canvas *pc, uint8_t brush_idx);
+const char *pz_brush_name(uint8_t brush_idx);
+int         pz_brush_radius(const PZ_Canvas *pc, uint8_t brush_idx);
+int         pz_eraser_radius(const PZ_Canvas *pc, uint8_t brush_idx);
+int         pz_spray_radius(const PZ_Canvas *pc, uint8_t brush_idx);
 const char *pz_bg_name(PZ_BgTemplate bg);
 const char *pz_tool_name(PZ_Tool tool);
+const char *pz_shape_name(PZ_ShapeKind shape);
+bool        pz_shape_is_closed(PZ_ShapeKind shape);
+const char *pz_line_style_name(PZ_LineStyle ls);
+const char *pz_fill_style_name(PZ_FillStyle fs);
 
 /* Lifecycle */
 bool pz_canvas_init(PZ_Canvas *pc, int w, int h);
@@ -109,16 +146,27 @@ bool pz_canvas_can_redo(const PZ_Canvas *pc);
 /* Drawing primitives (write into pc->ink and expand op dirty rect when active) */
 SK_Rect pz_canvas_stamp_disk(PZ_Canvas *pc, int cx, int cy, int radius, uint8_t val);
 SK_Rect pz_canvas_stroke_to(PZ_Canvas *pc, int x0, int y0, int x1, int y1, int radius, uint8_t val);
+SK_Rect pz_canvas_spray_at(PZ_Canvas *pc, int cx, int cy, int radius, uint8_t val);
+SK_Rect pz_canvas_spray_to(PZ_Canvas *pc, int x0, int y0, int x1, int y1, int radius, uint8_t val);
+
+/* Unified shape rendering (supports all 8 shapes + line style + fill style) */
+SK_Rect pz_canvas_draw_shape(PZ_Canvas *pc, PZ_ShapeKind shape,
+                             PZ_LineStyle ls, PZ_FillStyle fs,
+                             int x0, int y0, int x1, int y1,
+                             int radius, uint8_t val);
+
+/* Convenience solid-outline wrappers */
 SK_Rect pz_canvas_draw_line(PZ_Canvas *pc, int x0, int y0, int x1, int y1, int radius, uint8_t val);
 SK_Rect pz_canvas_draw_rect(PZ_Canvas *pc, int x0, int y0, int x1, int y1, int radius, uint8_t val);
 SK_Rect pz_canvas_draw_circle(PZ_Canvas *pc, int x0, int y0, int x1, int y1, int radius, uint8_t val);
+
 bool    pz_canvas_fill(PZ_Canvas *pc, int sx, int sy, uint8_t val, SK_Rect *out_dirty);
 SK_Rect pz_canvas_clear_ink(PZ_Canvas *pc);
 
 /* Import external ink buffer (centers or nearest-neighbor scales into pc->ink) */
 void pz_canvas_import_ink(PZ_Canvas *pc, const uint8_t *src, int sw, int sh);
 
-/* Background template & compositing */
+/* Background template & live non-destructive compositing */
 uint8_t pz_template_pixel(int x, int y, int w, int h, PZ_BgTemplate bg);
 void    pz_canvas_composite_rect(const PZ_Canvas *pc,
                                  const PZ_ShapePreview *preview,

@@ -25,6 +25,9 @@ typedef struct {
     uint8_t  default_bg;      /* PZ_BgTemplate */
     uint8_t  brush_idx;       /* 0..3 */
     uint8_t  tone_idx;        /* 0..3 */
+    uint8_t  shape_kind;      /* PZ_ShapeKind */
+    uint8_t  line_style;      /* PZ_LineStyle */
+    uint8_t  fill_style;      /* PZ_FillStyle */
     uint32_t next_doc_seq;    /* monotonic sketch sequence number */
     char     last_doc[PZ_DOC_NAME_MAX]; /* filename without dir, e.g. "boceto_001.pzr" */
 } PZ_Settings;

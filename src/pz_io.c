@@ -114,34 +114,41 @@ static bool dir_exists(const char *path) {
 void pz_settings_defaults(PZ_Settings *s) {
     memset(s, 0, sizeof(*s));
     s->contrast_mode = 0;
-    s->refresh_mode = 0; /* Híbrido: DU al arrastrar + GL16 en grises/formas */
+    s->refresh_mode = 0; /* Híbrido: DU al arrastrar + GL16 al soltar */
     s->flip_180 = 0;
     s->default_bg = (uint8_t)PZ_BG_DOTS;
     s->brush_idx = 1;
     s->tone_idx = 0;
+    s->shape_kind = (uint8_t)PZ_SHAPE_RECT;
+    s->line_style = (uint8_t)PZ_LINE_SOLID;
+    s->fill_style = (uint8_t)PZ_FILL_NONE;
     s->next_doc_seq = 1;
     snprintf(s->last_doc, sizeof(s->last_doc), "boceto_001.pzr");
 }
 
-#define PZ_SETTINGS_SIZE 84u
+#define PZ_SETTINGS_SIZE 88u
 
 bool pz_settings_save(const PZ_Settings *s, const char *path) {
     if (!s || !path || !path[0]) return false;
     uint8_t buf[PZ_SETTINGS_SIZE];
     memset(buf, 0, sizeof(buf));
     memcpy(buf, "PZS1", 4);
-    buf[4] = 1u; /* format version */
+    buf[4] = 2u; /* format version 2 (adds shape_kind, line_style, fill_style) */
     buf[5] = s->contrast_mode ? 1u : 0u;
     buf[6] = (s->refresh_mode <= 2u) ? s->refresh_mode : 0u;
     buf[7] = s->flip_180 ? 1u : 0u;
     buf[8] = (s->default_bg < PZ_BG_COUNT) ? s->default_bg : (uint8_t)PZ_BG_DOTS;
     buf[9] = (s->brush_idx <= 3u) ? s->brush_idx : 1u;
     buf[10] = (s->tone_idx <= 3u) ? s->tone_idx : 0u;
-    buf[11] = 0u;
+    buf[11] = (s->shape_kind < PZ_SHAPE_COUNT) ? s->shape_kind : (uint8_t)PZ_SHAPE_RECT;
     wr_u32_le(buf + 12, s->next_doc_seq ? s->next_doc_seq : 1u);
     strncpy((char *)(buf + 16), s->last_doc, PZ_DOC_NAME_MAX - 1);
     buf[16 + PZ_DOC_NAME_MAX - 1] = '\0';
-    wr_u32_le(buf + 80, crc32_calc(buf, 80));
+    buf[80] = (s->line_style < PZ_LINE_COUNT) ? s->line_style : (uint8_t)PZ_LINE_SOLID;
+    buf[81] = (s->fill_style < PZ_FILL_COUNT) ? s->fill_style : (uint8_t)PZ_FILL_NONE;
+    buf[82] = 0u;
+    buf[83] = 0u;
+    wr_u32_le(buf + 84, crc32_calc(buf, 84));
     return write_file_atomic(path, buf, sizeof(buf));
 }
 
@@ -154,9 +161,20 @@ bool pz_settings_load(PZ_Settings *s, const char *path) {
     size_t got = fread(buf, 1, sizeof(buf), f);
     int extra = fgetc(f);
     fclose(f);
-    if (got != sizeof(buf) || extra != EOF) return false;
-    if (memcmp(buf, "PZS1", 4) != 0 || buf[4] != 1u) return false;
-    if (rd_u32_le(buf + 80) != crc32_calc(buf, 80)) return false;
+    if (extra != EOF) return false;
+    if (memcmp(buf, "PZS1", 4) != 0) return false;
+
+    /* Backward compatibility: accept v1 (84 bytes) cleanly without losing user settings */
+    if (buf[4] == 1u && got == 84u) {
+        if (rd_u32_le(buf + 80) != crc32_calc(buf, 80)) return false;
+    } else if (buf[4] == 2u && got == PZ_SETTINGS_SIZE) {
+        if (rd_u32_le(buf + 84) != crc32_calc(buf, 84)) return false;
+        s->shape_kind = (buf[11] < PZ_SHAPE_COUNT) ? buf[11] : (uint8_t)PZ_SHAPE_RECT;
+        s->line_style = (buf[80] < PZ_LINE_COUNT) ? buf[80] : (uint8_t)PZ_LINE_SOLID;
+        s->fill_style = (buf[81] < PZ_FILL_COUNT) ? buf[81] : (uint8_t)PZ_FILL_NONE;
+    } else {
+        return false;
+    }
 
     s->contrast_mode = buf[5] ? 1u : 0u;
     s->refresh_mode = (buf[6] <= 2u) ? buf[6] : 0u;

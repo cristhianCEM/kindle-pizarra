@@ -1,0 +1,807 @@
+#include "pz_canvas.h"
+
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
+
+static const uint8_t k_tone_vals[4] = { 0x00u, 0x48u, 0x8Cu, 0xC0u };
+static const char *const k_tone_names[4] = { "Negro", "Oscuro", "Medio", "Suave" };
+static const char *const k_bg_names[PZ_BG_COUNT] = { "Blanco", "Cuadr.", "Puntos", "Rengl." };
+static const char *const k_tool_names[PZ_TOOL_COUNT] = {
+    "Pluma", "Borrador", "Línea", "Rect.", "Círculo", "Relleno"
+};
+
+uint8_t pz_tone_value(uint8_t tone_idx) {
+    if (tone_idx > 3) tone_idx = 0;
+    return k_tone_vals[tone_idx];
+}
+
+const char *pz_tone_name(uint8_t tone_idx) {
+    if (tone_idx > 3) tone_idx = 0;
+    return k_tone_names[tone_idx];
+}
+
+int pz_brush_radius(const PZ_Canvas *pc, uint8_t brush_idx) {
+    if (brush_idx > 3) brush_idx = 1;
+    int base = pc ? pc->w : 1072;
+    /* Scaled radii so thin..marker stay consistent from Basic 600px to Scribe 1860px */
+    static const int permille[4] = { 1, 3, 6, 12 };
+    int r = (base * permille[brush_idx] + 500) / 1000;
+    static const int min_r[4] = { 1, 2, 4, 8 };
+    if (r < min_r[brush_idx]) r = min_r[brush_idx];
+    return r;
+}
+
+int pz_eraser_radius(const PZ_Canvas *pc, uint8_t brush_idx) {
+    int r = pz_brush_radius(pc, brush_idx);
+    int er = r * 2 + 4;
+    if (er < 8) er = 8;
+    return er;
+}
+
+const char *pz_bg_name(PZ_BgTemplate bg) {
+    if ((int)bg < 0 || bg >= PZ_BG_COUNT) return k_bg_names[0];
+    return k_bg_names[bg];
+}
+
+const char *pz_tool_name(PZ_Tool tool) {
+    if ((int)tool < 0 || tool >= PZ_TOOL_COUNT) return k_tool_names[0];
+    return k_tool_names[tool];
+}
+
+SK_Rect pz_rect_clip(SK_Rect r, int w, int h) {
+    if (r.w <= 0 || r.h <= 0 || w <= 0 || h <= 0) {
+        return (SK_Rect){ 0, 0, 0, 0 };
+    }
+    int x0 = r.x;
+    int y0 = r.y;
+    int x1 = r.x + r.w;
+    int y1 = r.y + r.h;
+    if (x0 < 0) x0 = 0;
+    if (y0 < 0) y0 = 0;
+    if (x1 > w) x1 = w;
+    if (y1 > h) y1 = h;
+    if (x1 <= x0 || y1 <= y0) return (SK_Rect){ 0, 0, 0, 0 };
+    return (SK_Rect){ x0, y0, x1 - x0, y1 - y0 };
+}
+
+SK_Rect pz_rect_union(SK_Rect a, SK_Rect b) {
+    if (a.w <= 0 || a.h <= 0) return b;
+    if (b.w <= 0 || b.h <= 0) return a;
+    int x0 = (a.x < b.x) ? a.x : b.x;
+    int y0 = (a.y < b.y) ? a.y : b.y;
+    int x1 = (a.x + a.w > b.x + b.w) ? (a.x + a.w) : (b.x + b.w);
+    int y1 = (a.y + a.h > b.y + b.h) ? (a.y + a.h) : (b.y + b.h);
+    return (SK_Rect){ x0, y0, x1 - x0, y1 - y0 };
+}
+
+static void mark_dirty(PZ_Canvas *pc, int x0, int y0, int x1, int y1) {
+    if (!pc || x1 <= x0 || y1 <= y0) return;
+    if (x0 < 0) x0 = 0;
+    if (y0 < 0) y0 = 0;
+    if (x1 > pc->w) x1 = pc->w;
+    if (y1 > pc->h) y1 = pc->h;
+    if (x1 <= x0 || y1 <= y0) return;
+    if (!pc->op_has_dirty) {
+        pc->op_has_dirty = true;
+        pc->op_min_x = x0;
+        pc->op_min_y = y0;
+        pc->op_max_x = x1;
+        pc->op_max_y = y1;
+    } else {
+        if (x0 < pc->op_min_x) pc->op_min_x = x0;
+        if (y0 < pc->op_min_y) pc->op_min_y = y0;
+        if (x1 > pc->op_max_x) pc->op_max_x = x1;
+        if (y1 > pc->op_max_y) pc->op_max_y = y1;
+    }
+}
+
+static void free_patch(PZ_DiffPatch *p) {
+    free(p->data);
+    p->data = NULL;
+    p->size = 0;
+    p->bounds = (SK_Rect){ 0, 0, 0, 0 };
+}
+
+static void clear_stack(PZ_Canvas *pc, PZ_DiffPatch *stack, int *count) {
+    for (int i = 0; i < *count; i++) {
+        if (pc->history_bytes >= stack[i].size) pc->history_bytes -= stack[i].size;
+        else pc->history_bytes = 0;
+        free_patch(&stack[i]);
+    }
+    *count = 0;
+}
+
+void pz_canvas_clear_history(PZ_Canvas *pc) {
+    if (!pc) return;
+    clear_stack(pc, pc->undo_stack, &pc->undo_count);
+    clear_stack(pc, pc->redo_stack, &pc->redo_count);
+    pc->history_bytes = 0;
+}
+
+bool pz_canvas_init(PZ_Canvas *pc, int w, int h) {
+    if (!pc) return false;
+    memset(pc, 0, sizeof(*pc));
+    if (w < 16 || h < 16 || w > PZ_MAX_DIM || h > PZ_MAX_DIM) return false;
+    size_t n = (size_t)w * (size_t)h;
+    pc->ink = (uint8_t *)malloc(n);
+    pc->stroke_backup = (uint8_t *)malloc(n);
+    if (!pc->ink || !pc->stroke_backup) {
+        free(pc->ink);
+        free(pc->stroke_backup);
+        memset(pc, 0, sizeof(*pc));
+        return false;
+    }
+    pc->w = w;
+    pc->h = h;
+    pc->bg = PZ_BG_DOTS;
+    pc->tool = PZ_TOOL_PEN;
+    pc->brush_idx = 1;
+    pc->tone_idx = 0;
+    memset(pc->ink, PZ_INK_EMPTY, n);
+    memset(pc->stroke_backup, PZ_INK_EMPTY, n);
+    return true;
+}
+
+void pz_canvas_free(PZ_Canvas *pc) {
+    if (!pc) return;
+    pz_canvas_clear_history(pc);
+    free(pc->ink);
+    free(pc->stroke_backup);
+    memset(pc, 0, sizeof(*pc));
+}
+
+void pz_canvas_reset_blank(PZ_Canvas *pc) {
+    if (!pc || !pc->ink) return;
+    pz_canvas_clear_history(pc);
+    pc->op_active = false;
+    pc->op_has_dirty = false;
+    memset(pc->ink, PZ_INK_EMPTY, (size_t)pc->w * (size_t)pc->h);
+}
+
+bool pz_canvas_is_empty(const PZ_Canvas *pc) {
+    if (!pc || !pc->ink) return true;
+    size_t n = (size_t)pc->w * (size_t)pc->h;
+    for (size_t i = 0; i < n; i++) {
+        if (pc->ink[i] != PZ_INK_EMPTY) return false;
+    }
+    return true;
+}
+
+/* ---- Sparse diff patch encoding/decoding (lossless, tiny for strokes) ---- */
+
+static void write_u32_le(uint8_t *dst, uint32_t v) {
+    dst[0] = (uint8_t)(v & 0xFFu);
+    dst[1] = (uint8_t)((v >> 8) & 0xFFu);
+    dst[2] = (uint8_t)((v >> 16) & 0xFFu);
+    dst[3] = (uint8_t)((v >> 24) & 0xFFu);
+}
+
+static uint32_t read_u32_le(const uint8_t *src) {
+    return (uint32_t)src[0] |
+           ((uint32_t)src[1] << 8) |
+           ((uint32_t)src[2] << 16) |
+           ((uint32_t)src[3] << 24);
+}
+
+static void write_u16_le(uint8_t *dst, uint16_t v) {
+    dst[0] = (uint8_t)(v & 0xFFu);
+    dst[1] = (uint8_t)((v >> 8) & 0xFFu);
+}
+
+static uint16_t read_u16_le(const uint8_t *src) {
+    return (uint16_t)((uint16_t)src[0] | ((uint16_t)src[1] << 8));
+}
+
+static bool build_diff_patch(const uint8_t *before, const uint8_t *after,
+                             int w, int h, SK_Rect bounds,
+                             PZ_DiffPatch *out, bool *out_any_change) {
+    memset(out, 0, sizeof(*out));
+    *out_any_change = false;
+    bounds = pz_rect_clip(bounds, w, h);
+    if (bounds.w <= 0 || bounds.h <= 0) return true;
+
+    /* Pass 1: measure exact patch size and compute tight changed bounds */
+    size_t total_bytes = 0;
+    int tmin_x = w, tmin_y = h, tmax_x = 0, tmax_y = 0;
+
+    for (int y = bounds.y; y < bounds.y + bounds.h; y++) {
+        int row = y * w;
+        int x = bounds.x;
+        int x_end = bounds.x + bounds.w;
+        while (x < x_end) {
+            while (x < x_end && before[row + x] == after[row + x]) x++;
+            if (x >= x_end) break;
+            int run_start = x;
+            while (x < x_end && before[row + x] != after[row + x] && (x - run_start) < 65535) {
+                x++;
+            }
+            int run_len = x - run_start;
+            if (run_start < tmin_x) tmin_x = run_start;
+            if (x > tmax_x) tmax_x = x;
+            if (y < tmin_y) tmin_y = y;
+            if (y + 1 > tmax_y) tmax_y = y + 1;
+            total_bytes += 6u + (size_t)run_len * 2u;
+        }
+    }
+
+    if (total_bytes == 0) return true;
+    *out_any_change = true;
+    out->bounds = (SK_Rect){ tmin_x, tmin_y, tmax_x - tmin_x, tmax_y - tmin_y };
+
+    if (total_bytes > PZ_MAX_UNDO_BYTES) {
+        return false;
+    }
+
+    uint8_t *buf = (uint8_t *)malloc(total_bytes);
+    if (!buf) return false;
+
+    /* Pass 2: encode runs */
+    size_t pos = 0;
+    for (int y = bounds.y; y < bounds.y + bounds.h; y++) {
+        int row = y * w;
+        int x = bounds.x;
+        int x_end = bounds.x + bounds.w;
+        while (x < x_end) {
+            while (x < x_end && before[row + x] == after[row + x]) x++;
+            if (x >= x_end) break;
+            int run_start = x;
+            while (x < x_end && before[row + x] != after[row + x] && (x - run_start) < 65535) {
+                x++;
+            }
+            uint16_t run_len = (uint16_t)(x - run_start);
+            uint32_t off = (uint32_t)(row + run_start);
+            write_u32_le(buf + pos, off);
+            write_u16_le(buf + pos + 4, run_len);
+            pos += 6u;
+            memcpy(buf + pos, before + off, run_len);
+            pos += run_len;
+            memcpy(buf + pos, after + off, run_len);
+            pos += run_len;
+        }
+    }
+
+    out->data = buf;
+    out->size = pos;
+    return true;
+}
+
+static void apply_diff_patch(PZ_Canvas *pc, const PZ_DiffPatch *p, bool redo) {
+    if (!pc || !pc->ink || !p || !p->data || p->size == 0) return;
+    size_t max_px = (size_t)pc->w * (size_t)pc->h;
+    size_t pos = 0;
+    while (pos + 6u <= p->size) {
+        uint32_t off = read_u32_le(p->data + pos);
+        uint16_t len = read_u16_le(p->data + pos + 4);
+        pos += 6u;
+        if (pos + (size_t)len * 2u > p->size) break;
+        const uint8_t *before = p->data + pos;
+        const uint8_t *after = p->data + pos + len;
+        pos += (size_t)len * 2u;
+        if ((size_t)off + (size_t)len <= max_px) {
+            memcpy(pc->ink + off, redo ? after : before, len);
+        }
+    }
+}
+
+static void drop_oldest_undo(PZ_Canvas *pc) {
+    if (pc->undo_count <= 0) return;
+    if (pc->history_bytes >= pc->undo_stack[0].size) pc->history_bytes -= pc->undo_stack[0].size;
+    else pc->history_bytes = 0;
+    free_patch(&pc->undo_stack[0]);
+    if (pc->undo_count > 1) {
+        memmove(&pc->undo_stack[0], &pc->undo_stack[1],
+                (size_t)(pc->undo_count - 1) * sizeof(PZ_DiffPatch));
+    }
+    pc->undo_count--;
+}
+
+bool pz_canvas_begin_op(PZ_Canvas *pc) {
+    if (!pc || !pc->ink || !pc->stroke_backup) return false;
+    memcpy(pc->stroke_backup, pc->ink, (size_t)pc->w * (size_t)pc->h);
+    pc->op_active = true;
+    pc->op_has_dirty = false;
+    pc->op_min_x = pc->op_min_y = pc->op_max_x = pc->op_max_y = 0;
+    return true;
+}
+
+void pz_canvas_cancel_op(PZ_Canvas *pc) {
+    if (!pc || !pc->op_active) return;
+    if (pc->op_has_dirty) {
+        memcpy(pc->ink, pc->stroke_backup, (size_t)pc->w * (size_t)pc->h);
+    }
+    pc->op_active = false;
+    pc->op_has_dirty = false;
+}
+
+bool pz_canvas_commit_op(PZ_Canvas *pc, SK_Rect *out_dirty) {
+    if (out_dirty) *out_dirty = (SK_Rect){ 0, 0, 0, 0 };
+    if (!pc || !pc->op_active) return false;
+
+    SK_Rect bounds = { 0, 0, 0, 0 };
+    if (pc->op_has_dirty) {
+        bounds = (SK_Rect){
+            pc->op_min_x,
+            pc->op_min_y,
+            pc->op_max_x - pc->op_min_x,
+            pc->op_max_y - pc->op_min_y
+        };
+    }
+    pc->op_active = false;
+    pc->op_has_dirty = false;
+
+    if (bounds.w <= 0 || bounds.h <= 0) return false;
+
+    PZ_DiffPatch patch;
+    bool any_change = false;
+    bool ok = build_diff_patch(pc->stroke_backup, pc->ink, pc->w, pc->h, bounds, &patch, &any_change);
+    if (!any_change) return false;
+
+    if (out_dirty) *out_dirty = patch.bounds;
+    clear_stack(pc, pc->redo_stack, &pc->redo_count);
+
+    if (ok && patch.data) {
+        while (pc->undo_count >= PZ_MAX_UNDO_STEPS ||
+               (pc->undo_count > 0 && pc->history_bytes + patch.size > PZ_MAX_UNDO_BYTES)) {
+            drop_oldest_undo(pc);
+        }
+        if (patch.size <= PZ_MAX_UNDO_BYTES) {
+            pc->undo_stack[pc->undo_count++] = patch;
+            pc->history_bytes += patch.size;
+        } else {
+            free_patch(&patch);
+        }
+    }
+    return true;
+}
+
+bool pz_canvas_can_undo(const PZ_Canvas *pc) {
+    return pc && pc->undo_count > 0;
+}
+
+bool pz_canvas_can_redo(const PZ_Canvas *pc) {
+    return pc && pc->redo_count > 0;
+}
+
+bool pz_canvas_undo(PZ_Canvas *pc, SK_Rect *out_dirty) {
+    if (out_dirty) *out_dirty = (SK_Rect){ 0, 0, 0, 0 };
+    if (!pc || pc->undo_count <= 0) return false;
+    if (pc->op_active) pz_canvas_cancel_op(pc);
+    PZ_DiffPatch p = pc->undo_stack[--pc->undo_count];
+    apply_diff_patch(pc, &p, false);
+    if (out_dirty) *out_dirty = p.bounds;
+    if (pc->redo_count < PZ_MAX_UNDO_STEPS) {
+        pc->redo_stack[pc->redo_count++] = p;
+    } else {
+        if (pc->history_bytes >= p.size) pc->history_bytes -= p.size;
+        free_patch(&p);
+    }
+    return true;
+}
+
+bool pz_canvas_redo(PZ_Canvas *pc, SK_Rect *out_dirty) {
+    if (out_dirty) *out_dirty = (SK_Rect){ 0, 0, 0, 0 };
+    if (!pc || pc->redo_count <= 0) return false;
+    if (pc->op_active) pz_canvas_cancel_op(pc);
+    PZ_DiffPatch p = pc->redo_stack[--pc->redo_count];
+    apply_diff_patch(pc, &p, true);
+    if (out_dirty) *out_dirty = p.bounds;
+    if (pc->undo_count < PZ_MAX_UNDO_STEPS) {
+        pc->undo_stack[pc->undo_count++] = p;
+    } else {
+        if (pc->history_bytes >= p.size) pc->history_bytes -= p.size;
+        free_patch(&p);
+    }
+    return true;
+}
+
+/* ---- Watertight discrete disk stamping & geometric tools ---- */
+
+static inline void stamp_disk_raw(uint8_t *ink, int w, int h, int cx, int cy, int r, uint8_t val) {
+    if (r <= 1) {
+        if ((unsigned)cx < (unsigned)w && (unsigned)cy < (unsigned)h) {
+            ink[cy * w + cx] = val;
+        }
+        return;
+    }
+    int r2 = r * r;
+    int y0 = cy - r; if (y0 < 0) y0 = 0;
+    int y1 = cy + r; if (y1 >= h) y1 = h - 1;
+    int x0_clip = cx - r; if (x0_clip < 0) x0_clip = 0;
+    int x1_clip = cx + r; if (x1_clip >= w) x1_clip = w - 1;
+
+    for (int y = y0; y <= y1; y++) {
+        int dy = y - cy;
+        int dx_max = (int)sqrt((double)(r2 - dy * dy));
+        int lx0 = cx - dx_max; if (lx0 < x0_clip) lx0 = x0_clip;
+        int lx1 = cx + dx_max; if (lx1 > x1_clip) lx1 = x1_clip;
+        if (lx1 >= lx0) {
+            memset(ink + y * w + lx0, val, (size_t)(lx1 - lx0 + 1));
+        }
+    }
+}
+
+SK_Rect pz_canvas_stamp_disk(PZ_Canvas *pc, int cx, int cy, int radius, uint8_t val) {
+    if (!pc || !pc->ink) return (SK_Rect){ 0, 0, 0, 0 };
+    if (radius < 1) radius = 1;
+    stamp_disk_raw(pc->ink, pc->w, pc->h, cx, cy, radius, val);
+    int pad = radius + 1;
+    SK_Rect r = pz_rect_clip((SK_Rect){ cx - pad, cy - pad, pad * 2 + 1, pad * 2 + 1 }, pc->w, pc->h);
+    if (pc->op_active) mark_dirty(pc, r.x, r.y, r.x + r.w, r.y + r.h);
+    return r;
+}
+
+static SK_Rect draw_segment_raw(uint8_t *ink, int w, int h, int x0, int y0, int x1, int y1,
+                                int radius, uint8_t val) {
+    if (radius < 1) radius = 1;
+    int dx = x1 - x0;
+    int dy = y1 - y0;
+    int adx = dx < 0 ? -dx : dx;
+    int ady = dy < 0 ? -dy : dy;
+    int steps = adx > ady ? adx : ady;
+
+    if (steps == 0) {
+        stamp_disk_raw(ink, w, h, x0, y0, radius, val);
+    } else if (radius <= 1) {
+        /* Exact Bresenham single-pixel line (guaranteed 8-connected & fast) */
+        int sx = x0 < x1 ? 1 : -1;
+        int sy = y0 < y1 ? 1 : -1;
+        int err = adx - ady;
+        int cx = x0, cy = y0;
+        for (;;) {
+            if ((unsigned)cx < (unsigned)w && (unsigned)cy < (unsigned)h) {
+                ink[cy * w + cx] = val;
+            }
+            if (cx == x1 && cy == y1) break;
+            int e2 = err * 2;
+            if (e2 > -ady) { err -= ady; cx += sx; }
+            if (e2 < adx)  { err += adx; cy += sy; }
+        }
+    } else {
+        /* Adaptive disk stepping along the segment */
+        int step_px = radius / 2;
+        if (step_px < 1) step_px = 1;
+        int n = (steps + step_px - 1) / step_px;
+        for (int i = 0; i <= n; i++) {
+            int cx = x0 + (dx * i) / n;
+            int cy = y0 + (dy * i) / n;
+            stamp_disk_raw(ink, w, h, cx, cy, radius, val);
+        }
+    }
+
+    int pad = radius + 1;
+    int rx0 = (x0 < x1 ? x0 : x1) - pad;
+    int ry0 = (y0 < y1 ? y0 : y1) - pad;
+    int rx1 = (x0 > x1 ? x0 : x1) + pad + 1;
+    int ry1 = (y0 > y1 ? y0 : y1) + pad + 1;
+    return pz_rect_clip((SK_Rect){ rx0, ry0, rx1 - rx0, ry1 - ry0 }, w, h);
+}
+
+SK_Rect pz_canvas_stroke_to(PZ_Canvas *pc, int x0, int y0, int x1, int y1, int radius, uint8_t val) {
+    if (!pc || !pc->ink) return (SK_Rect){ 0, 0, 0, 0 };
+    SK_Rect r = draw_segment_raw(pc->ink, pc->w, pc->h, x0, y0, x1, y1, radius, val);
+    if (pc->op_active) mark_dirty(pc, r.x, r.y, r.x + r.w, r.y + r.h);
+    return r;
+}
+
+SK_Rect pz_canvas_draw_line(PZ_Canvas *pc, int x0, int y0, int x1, int y1, int radius, uint8_t val) {
+    return pz_canvas_stroke_to(pc, x0, y0, x1, y1, radius, val);
+}
+
+SK_Rect pz_canvas_draw_rect(PZ_Canvas *pc, int x0, int y0, int x1, int y1, int radius, uint8_t val) {
+    if (!pc || !pc->ink) return (SK_Rect){ 0, 0, 0, 0 };
+    int lx0 = x0 < x1 ? x0 : x1;
+    int ly0 = y0 < y1 ? y0 : y1;
+    int lx1 = x0 > x1 ? x0 : x1;
+    int ly1 = y0 > y1 ? y0 : y1;
+    SK_Rect r = { 0, 0, 0, 0 };
+    r = pz_rect_union(r, draw_segment_raw(pc->ink, pc->w, pc->h, lx0, ly0, lx1, ly0, radius, val));
+    r = pz_rect_union(r, draw_segment_raw(pc->ink, pc->w, pc->h, lx1, ly0, lx1, ly1, radius, val));
+    r = pz_rect_union(r, draw_segment_raw(pc->ink, pc->w, pc->h, lx1, ly1, lx0, ly1, radius, val));
+    r = pz_rect_union(r, draw_segment_raw(pc->ink, pc->w, pc->h, lx0, ly1, lx0, ly0, radius, val));
+    if (pc->op_active) mark_dirty(pc, r.x, r.y, r.x + r.w, r.y + r.h);
+    return r;
+}
+
+SK_Rect pz_canvas_draw_circle(PZ_Canvas *pc, int x0, int y0, int x1, int y1, int radius, uint8_t val) {
+    if (!pc || !pc->ink) return (SK_Rect){ 0, 0, 0, 0 };
+    /* Inscribed circle/ellipse from bounding box (x0,y0)-(x1,y1) -> true circle centered at midpoint?
+     * Center at (x0, y0) with radius distance to (x1, y1) feels most natural on touchscreens! */
+    int dx = x1 - x0;
+    int dy = y1 - y0;
+    int cr = (int)lrint(sqrt((double)dx * (double)dx + (double)dy * (double)dy));
+    if (cr < 1) {
+        return pz_canvas_stamp_disk(pc, x0, y0, radius, val);
+    }
+    if (radius < 1) radius = 1;
+
+    /* Midpoint circle algorithm: exact watertight 8-way symmetry */
+    int x = cr;
+    int y = 0;
+    int err = 1 - x;
+    while (x >= y) {
+        stamp_disk_raw(pc->ink, pc->w, pc->h, x0 + x, y0 + y, radius, val);
+        stamp_disk_raw(pc->ink, pc->w, pc->h, x0 + y, y0 + x, radius, val);
+        stamp_disk_raw(pc->ink, pc->w, pc->h, x0 - y, y0 + x, radius, val);
+        stamp_disk_raw(pc->ink, pc->w, pc->h, x0 - x, y0 + y, radius, val);
+        stamp_disk_raw(pc->ink, pc->w, pc->h, x0 - x, y0 - y, radius, val);
+        stamp_disk_raw(pc->ink, pc->w, pc->h, x0 - y, y0 - x, radius, val);
+        stamp_disk_raw(pc->ink, pc->w, pc->h, x0 + y, y0 - x, radius, val);
+        stamp_disk_raw(pc->ink, pc->w, pc->h, x0 + x, y0 - y, radius, val);
+        y++;
+        if (err < 0) {
+            err += 2 * y + 1;
+        } else {
+            x--;
+            err += 2 * (y - x) + 1;
+        }
+    }
+
+    int pad = cr + radius + 2;
+    SK_Rect r = pz_rect_clip((SK_Rect){ x0 - pad, y0 - pad, pad * 2 + 1, pad * 2 + 1 }, pc->w, pc->h);
+    if (pc->op_active) mark_dirty(pc, r.x, r.y, r.x + r.w, r.y + r.h);
+    return r;
+}
+
+typedef struct {
+    int16_t y;
+    int16_t x;
+} FillSeed;
+
+bool pz_canvas_fill(PZ_Canvas *pc, int sx, int sy, uint8_t val, SK_Rect *out_dirty) {
+    if (out_dirty) *out_dirty = (SK_Rect){ 0, 0, 0, 0 };
+    if (!pc || !pc->ink) return false;
+    if ((unsigned)sx >= (unsigned)pc->w || (unsigned)sy >= (unsigned)pc->h) return false;
+
+    uint8_t target = pc->ink[sy * pc->w + sx];
+    if (target == val) return false;
+
+    size_t cap = 4096;
+    size_t sp = 0;
+    FillSeed *stack = (FillSeed *)malloc(cap * sizeof(FillSeed));
+    if (!stack) return false;
+
+    stack[sp++] = (FillSeed){ (int16_t)sy, (int16_t)sx };
+    int min_x = sx, max_x = sx, min_y = sy, max_y = sy;
+    int w = pc->w;
+    int h = pc->h;
+    uint8_t *ink = pc->ink;
+
+    while (sp > 0) {
+        FillSeed s = stack[--sp];
+        int y = s.y;
+        int x = s.x;
+        if (y < 0 || y >= h || x < 0 || x >= w) continue;
+        uint8_t *row = ink + y * w;
+        if (row[x] != target) continue;
+
+        int lx = x;
+        while (lx > 0 && row[lx - 1] == target) lx--;
+        int rx = x;
+        while (rx + 1 < w && row[rx + 1] == target) rx++;
+
+        memset(row + lx, val, (size_t)(rx - lx + 1));
+        if (lx < min_x) min_x = lx;
+        if (rx > max_x) max_x = rx;
+        if (y < min_y) min_y = y;
+        if (y > max_y) max_y = y;
+
+        for (int dir = -1; dir <= 1; dir += 2) {
+            int ny = y + dir;
+            if (ny < 0 || ny >= h) continue;
+            uint8_t *nrow = ink + ny * w;
+            bool in_span = false;
+            for (int nx = lx; nx <= rx; nx++) {
+                if (nrow[nx] == target) {
+                    if (!in_span) {
+                        if (sp >= cap) {
+                            size_t new_cap = cap * 2;
+                            if (new_cap > (size_t)w * (size_t)h) new_cap = (size_t)w * (size_t)h;
+                            if (sp >= new_cap) {
+                                free(stack);
+                                SK_Rect dr = { min_x, min_y, max_x - min_x + 1, max_y - min_y + 1 };
+                                if (pc->op_active) mark_dirty(pc, dr.x, dr.y, dr.x + dr.w, dr.y + dr.h);
+                                if (out_dirty) *out_dirty = dr;
+                                return true;
+                            }
+                            FillSeed *ns = (FillSeed *)realloc(stack, new_cap * sizeof(FillSeed));
+                            if (!ns) {
+                                free(stack);
+                                SK_Rect dr = { min_x, min_y, max_x - min_x + 1, max_y - min_y + 1 };
+                                if (pc->op_active) mark_dirty(pc, dr.x, dr.y, dr.x + dr.w, dr.y + dr.h);
+                                if (out_dirty) *out_dirty = dr;
+                                return true;
+                            }
+                            stack = ns;
+                            cap = new_cap;
+                        }
+                        stack[sp++] = (FillSeed){ (int16_t)ny, (int16_t)nx };
+                        in_span = true;
+                    }
+                } else {
+                    in_span = false;
+                }
+            }
+        }
+    }
+
+    free(stack);
+    SK_Rect dr = { min_x, min_y, max_x - min_x + 1, max_y - min_y + 1 };
+    if (pc->op_active) mark_dirty(pc, dr.x, dr.y, dr.x + dr.w, dr.y + dr.h);
+    if (out_dirty) *out_dirty = dr;
+    return true;
+}
+
+SK_Rect pz_canvas_clear_ink(PZ_Canvas *pc) {
+    if (!pc || !pc->ink) return (SK_Rect){ 0, 0, 0, 0 };
+    memset(pc->ink, PZ_INK_EMPTY, (size_t)pc->w * (size_t)pc->h);
+    SK_Rect full = { 0, 0, pc->w, pc->h };
+    if (pc->op_active) mark_dirty(pc, 0, 0, pc->w, pc->h);
+    return full;
+}
+
+void pz_canvas_import_ink(PZ_Canvas *pc, const uint8_t *src, int sw, int sh) {
+    if (!pc || !pc->ink || !src || sw <= 0 || sh <= 0) return;
+    memset(pc->ink, PZ_INK_EMPTY, (size_t)pc->w * (size_t)pc->h);
+    if (sw == pc->w && sh == pc->h) {
+        memcpy(pc->ink, src, (size_t)sw * (size_t)sh);
+        return;
+    }
+    /* Fit preserving aspect ratio (no stretching) */
+    double sx = (double)pc->w / (double)sw;
+    double sy = (double)pc->h / (double)sh;
+    double s = sx < sy ? sx : sy;
+    if (s > 1.0) s = 1.0; /* center smaller canvases 1:1 without blurring */
+    int dw = (int)lrint((double)sw * s);
+    int dh = (int)lrint((double)sh * s);
+    if (dw < 1) dw = 1;
+    if (dh < 1) dh = 1;
+    int ox = (pc->w - dw) / 2;
+    int oy = (pc->h - dh) / 2;
+    for (int y = 0; y < dh; y++) {
+        int sy_i = (y * sh) / dh;
+        if (sy_i >= sh) sy_i = sh - 1;
+        const uint8_t *srow = src + sy_i * sw;
+        uint8_t *drow = pc->ink + (oy + y) * pc->w + ox;
+        for (int x = 0; x < dw; x++) {
+            int sx_i = (x * sw) / dw;
+            if (sx_i >= sw) sx_i = sw - 1;
+            drow[x] = srow[sx_i];
+        }
+    }
+}
+
+/* ---- Non-destructive background templates & live preview compositing ---- */
+
+static int template_step(int w) {
+    int step = w / 22;
+    if (step < 24) step = 24;
+    if (step > 84) step = 84;
+    return step;
+}
+
+uint8_t pz_template_pixel(int x, int y, int w, int h, PZ_BgTemplate bg) {
+    (void)h;
+    if (bg == PZ_BG_BLANK) return 0xFFu;
+    int step = template_step(w);
+    if (bg == PZ_BG_GRID) {
+        if ((x % step) == 0 || (y % step) == 0) return 0xD2u;
+        return 0xFFu;
+    }
+    if (bg == PZ_BG_LINES) {
+        int lstep = (step * 5) / 4;
+        if (lstep < 28) lstep = 28;
+        if ((y % lstep) == (lstep - 1)) return 0xC8u;
+        return 0xFFu;
+    }
+    if (bg == PZ_BG_DOTS) {
+        int half = step / 2;
+        int dx = ((x + half) % step) - half;
+        int dy = ((y + half) % step) - half;
+        if (dx < 0) dx = -dx;
+        if (dy < 0) dy = -dy;
+        int dot_r = (w >= 1400) ? 2 : 1;
+        if (dx <= dot_r && dy <= dot_r && (dx + dy) <= dot_r + 1) {
+            return 0xB4u;
+        }
+        return 0xFFu;
+    }
+    return 0xFFu;
+}
+
+static bool point_on_preview_shape(int x, int y, const PZ_ShapePreview *pv) {
+    int r = pv->radius < 1 ? 1 : pv->radius;
+    if (pv->tool == PZ_TOOL_LINE) {
+        float dx = (float)(pv->x1 - pv->x0);
+        float dy = (float)(pv->y1 - pv->y0);
+        float len2 = dx * dx + dy * dy;
+        float t = 0.0f;
+        if (len2 > 1e-4f) {
+            t = ((float)(x - pv->x0) * dx + (float)(y - pv->y0) * dy) / len2;
+            if (t < 0.0f) t = 0.0f;
+            if (t > 1.0f) t = 1.0f;
+        }
+        float cx = (float)pv->x0 + t * dx;
+        float cy = (float)pv->y0 + t * dy;
+        float ex = (float)x - cx;
+        float ey = (float)y - cy;
+        float rr = (float)r;
+        return (ex * ex + ey * ey) <= rr * rr;
+    }
+    if (pv->tool == PZ_TOOL_RECT) {
+        int lx0 = pv->x0 < pv->x1 ? pv->x0 : pv->x1;
+        int ly0 = pv->y0 < pv->y1 ? pv->y0 : pv->y1;
+        int lx1 = pv->x0 > pv->x1 ? pv->x0 : pv->x1;
+        int ly1 = pv->y0 > pv->y1 ? pv->y0 : pv->y1;
+        bool in_x = (x >= lx0 - r && x <= lx1 + r);
+        bool in_y = (y >= ly0 - r && y <= ly1 + r);
+        if (!in_x || !in_y) return false;
+        int dtop = y - ly0; if (dtop < 0) dtop = -dtop;
+        int dbot = y - ly1; if (dbot < 0) dbot = -dbot;
+        int dlef = x - lx0; if (dlef < 0) dlef = -dlef;
+        int drig = x - lx1; if (drig < 0) drig = -drig;
+        return (dtop <= r || dbot <= r || dlef <= r || drig <= r);
+    }
+    if (pv->tool == PZ_TOOL_CIRCLE) {
+        int dx = pv->x1 - pv->x0;
+        int dy = pv->y1 - pv->y0;
+        float cr = sqrtf((float)(dx * dx + dy * dy));
+        float px = (float)(x - pv->x0);
+        float py = (float)(y - pv->y0);
+        float d = fabsf(sqrtf(px * px + py * py) - cr);
+        return d <= (float)r + 0.35f;
+    }
+    return false;
+}
+
+SK_Rect pz_shape_preview_bounds(const PZ_Canvas *pc, const PZ_ShapePreview *pv) {
+    if (!pc || !pv || !pv->active) return (SK_Rect){ 0, 0, 0, 0 };
+    int pad = (pv->radius < 1 ? 1 : pv->radius) + 3;
+    if (pv->tool == PZ_TOOL_CIRCLE) {
+        int dx = pv->x1 - pv->x0;
+        int dy = pv->y1 - pv->y0;
+        int cr = (int)ceil(sqrt((double)dx * (double)dx + (double)dy * (double)dy));
+        int span = cr + pad;
+        return pz_rect_clip((SK_Rect){ pv->x0 - span, pv->y0 - span, span * 2 + 1, span * 2 + 1 },
+                            pc->w, pc->h);
+    }
+    int lx0 = (pv->x0 < pv->x1 ? pv->x0 : pv->x1) - pad;
+    int ly0 = (pv->y0 < pv->y1 ? pv->y0 : pv->y1) - pad;
+    int lx1 = (pv->x0 > pv->x1 ? pv->x0 : pv->x1) + pad + 1;
+    int ly1 = (pv->y0 > pv->y1 ? pv->y0 : pv->y1) + pad + 1;
+    return pz_rect_clip((SK_Rect){ lx0, ly0, lx1 - lx0, ly1 - ly0 }, pc->w, pc->h);
+}
+
+void pz_canvas_composite_rect(const PZ_Canvas *pc,
+                              const PZ_ShapePreview *preview,
+                              uint8_t *dst, int dst_w, int dst_h, int dst_stride,
+                              int dst_ox, int dst_oy,
+                              SK_Rect local_rect) {
+    if (!pc || !pc->ink || !dst) return;
+    SK_Rect r = pz_rect_clip(local_rect, pc->w, pc->h);
+    if (r.w <= 0 || r.h <= 0) return;
+
+    SK_Rect pv_bounds = { 0, 0, 0, 0 };
+    bool use_pv = (preview && preview->active);
+    if (use_pv) pv_bounds = pz_shape_preview_bounds(pc, preview);
+
+    for (int y = r.y; y < r.y + r.h; y++) {
+        int dy = dst_oy + y;
+        if ((unsigned)dy >= (unsigned)dst_h) continue;
+        const uint8_t *irow = pc->ink + y * pc->w;
+        uint8_t *drow = dst + (size_t)dy * (size_t)dst_stride;
+        bool row_pv = use_pv && (y >= pv_bounds.y && y < pv_bounds.y + pv_bounds.h);
+
+        for (int x = r.x; x < r.x + r.w; x++) {
+            int dx = dst_ox + x;
+            if ((unsigned)dx >= (unsigned)dst_w) continue;
+            if (row_pv && x >= pv_bounds.x && x < pv_bounds.x + pv_bounds.w &&
+                point_on_preview_shape(x, y, preview)) {
+                drow[dx] = preview->tone;
+            } else {
+                uint8_t v = irow[x];
+                drow[dx] = (v == PZ_INK_EMPTY) ? pz_template_pixel(x, y, pc->w, pc->h, pc->bg) : v;
+            }
+        }
+    }
+}

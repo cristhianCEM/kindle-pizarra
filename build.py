@@ -16,7 +16,7 @@ import subprocess
 import sys
 import zipfile
 
-VERSION = "0.1.0"
+VERSION = "1.0.0"
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 BUILD_DIR = os.path.join(ROOT, "build")
@@ -30,6 +30,9 @@ EMBED_FONT_C = os.path.join(BUILD_DIR, "sk_font_data.c")
 CORE_SRCS = [
     "src/sk_gfx.c",
     "src/sk_quick.c",
+    "src/pz_canvas.c",
+    "src/pz_io.c",
+    "src/pz_ui.c",
     "src/main.c",
 ]
 HOST_SRCS = CORE_SRCS + ["src/sk_platform_headless.c", "build/sk_font_data.c"]
@@ -42,6 +45,9 @@ KINDLE_SRCS = CORE_SRCS + [
 ]
 TEST_SRCS = [
     "tests/test_pizarra.c",
+    "src/pz_canvas.c",
+    "src/pz_io.c",
+    "src/sk_platform_headless.c",
 ]
 
 
@@ -121,6 +127,7 @@ def build_unit_tests() -> str:
         "-Isrc",
         f'-DAPP_VERSION="{VERSION}"',
         *TEST_SRCS,
+        "-lm",
         "-o", out,
     ]
     run(cmd)
@@ -156,12 +163,19 @@ def run_tests() -> None:
 
     host_exe = build_host()
     scenes = [
-        ("1072x1448", "home", "home"),
+        ("1072x1448", "blank_dots", "blank_dots"),
+        ("1072x1448", "sketch", "sketch"),
+        ("1072x1448", "sketch_grid", "sketch_grid"),
+        ("1072x1448", "sketch_lines", "sketch_lines"),
+        ("1072x1448", "shape_preview", "shape_preview"),
+        ("1072x1448", "confirm_clear", "confirm_clear"),
+        ("1072x1448", "gallery", "gallery"),
         ("1072x1448", "quick_settings", "quick_settings"),
         ("1072x1448", "dark_mode", "dark_mode"),
-        ("1236x1648", "pw5_home", "home"),
-        ("600x800",   "basic_home", "home"),
-        ("1860x2480", "scribe_home", "home"),
+        ("1072x1448", "du_mode", "du_mode"),
+        ("1236x1648", "pw5_sketch", "sketch"),
+        ("600x800",   "basic_sketch", "sketch"),
+        ("1860x2480", "scribe_sketch", "sketch"),
     ]
     for size, dir_name, script in scenes:
         d = os.path.join(FRAMES_DIR, dir_name)
